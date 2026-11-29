@@ -354,6 +354,9 @@ export class World {
     } else if (name === 'launch') {
       this.presetCatapult(300);
       this.hoop = { x: 1010, y: 300, r: 58 };
+    } else if (name === 'demolition') {
+      this.presetCastle(460);
+      this.presetTower(980);
     }
   }
 
@@ -371,6 +374,7 @@ export class World {
         if (Math.hypot(body.x - this.hoop.x, body.y - this.hoop.y) < this.hoop.r) return this.completeChallenge();
       }
     }
+    if (this.challenge === 'demolition' && this.demolition >= 90) return this.completeChallenge();
     return null;
   }
 

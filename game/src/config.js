@@ -66,4 +66,9 @@ export const CHALLENGES = {
     text: 'Fire the catapult (click its arm, or press F) and fly the ball through the glowing hoop.',
     bonus: 1500,
   },
+  demolition: {
+    title: 'DEMOLITION DERBY',
+    text: 'Wreck the castle and the tower until demolition hits 90%. TNT is your friend!',
+    bonus: 1500,
+  },
 };

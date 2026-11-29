@@ -22,26 +22,55 @@ const ui = new GameUI(world, sound);
 const input = new InputController(canvas, world, ui, sound);
 
 // Fit the 1280x800 world into the canvas box with a uniform scale and
-// letterbox offset, so circles stay round at any window size.
+// letterbox offset, so circles stay round at any window size. On top of
+// that sits a camera: zoom in on the action with the top-bar buttons or
+// the + / - keys, reset to the full workshop with the home button. The
+// view transform folds letterboxing and camera into one scale+offset
+// that both the renderer and pointer input share, so clicks always land
+// where the player sees them.
+const camera = { zoom: 1, cx: WORLD_W / 2, cy: WORLD_H / 2 };
 const viewTransform = { scale: 1, ox: 0, oy: 0 };
+let baseScale = 1;
+function applyCamera() {
+  const viewW = WORLD_W / camera.zoom;
+  const viewH = WORLD_H / camera.zoom;
+  camera.cx = Math.min(WORLD_W - viewW / 2, Math.max(viewW / 2, camera.cx));
+  camera.cy = Math.min(WORLD_H - viewH / 2, Math.max(viewH / 2, camera.cy));
+  viewTransform.scale = baseScale * camera.zoom;
+  viewTransform.ox = canvas.width / 2 - camera.cx * viewTransform.scale;
+  viewTransform.oy = canvas.height / 2 - camera.cy * viewTransform.scale;
+  input.setTransform(viewTransform.scale, viewTransform.ox, viewTransform.oy);
+}
 function fitCanvas() {
   const wrap = canvas.parentElement;
   const w = Math.max(320, wrap.clientWidth);
   const h = Math.max(240, wrap.clientHeight);
   canvas.width = w;
   canvas.height = h;
-  viewTransform.scale = Math.min(w / WORLD_W, h / WORLD_H);
-  viewTransform.ox = (w - WORLD_W * viewTransform.scale) / 2;
-  viewTransform.oy = (h - WORLD_H * viewTransform.scale) / 2;
-  input.setTransform(viewTransform.scale, viewTransform.ox, viewTransform.oy);
+  baseScale = Math.min(w / WORLD_W, h / WORLD_H);
+  applyCamera();
+}
+function setZoom(zoom, cx = camera.cx, cy = camera.cy) {
+  camera.zoom = Math.min(2.4, Math.max(1, zoom));
+  camera.cx = cx;
+  camera.cy = cy;
+  applyCamera();
 }
 fitCanvas();
 window.addEventListener('resize', fitCanvas);
+document.getElementById('zoom-in').addEventListener('click', () => setZoom(camera.zoom * 1.25));
+document.getElementById('zoom-out').addEventListener('click', () => setZoom(camera.zoom / 1.25));
+document.getElementById('zoom-reset').addEventListener('click', () => setZoom(1, WORLD_W / 2, WORLD_H / 2));
+window.addEventListener('keydown', (event) => {
+  if (event.key === '+' || event.key === '=') setZoom(camera.zoom * 1.25);
+  else if (event.key === '-') setZoom(camera.zoom / 1.25);
+});
 
 let shotView = null;
 if (shotName) {
   shotView = stageShot(shotName, world, ui);
   if (shotView && shotView.mouseAt) input.mouse = { ...shotView.mouseAt, down: false };
+  if (shotView && shotView.camera) setZoom(shotView.camera.zoom, shotView.camera.cx, shotView.camera.cy);
 }
 
 function handleEvents(events) {

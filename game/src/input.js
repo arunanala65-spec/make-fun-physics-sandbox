@@ -54,6 +54,7 @@ export class InputController {
       h: spec.h ? spec.h * size : 0,
       r: spec.r ? spec.r * size : 0,
       angle: this.ghostAngle + (spec.angle || 0),
+      snapped: this.ui.snapEnabled(),
     };
   }
 
