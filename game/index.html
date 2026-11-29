@@ -20,20 +20,37 @@
   .features { font-size:12.5px; color:var(--accent); font-weight:700; margin:0; line-height:1.65; }
   .save-row { display:flex; gap:6px; margin-top:8px; }
   .save-row .btn { flex:1; font-size:11.5px; padding:6px 4px; }
+  #challenge-panel { position:absolute; left:14px; top:14px; width:430px; max-height:calc(100% - 28px); overflow:auto; background:rgba(20,29,40,0.94); border:2px solid var(--line); border-radius:12px; padding:12px; z-index:6; }
+  .panel-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .panel-head b { font-size:17px; letter-spacing:.06em; }
+  .panel-head span { color:#ffd34d; font-weight:700; }
+  .panel-head .btn { margin-left:auto; padding:3px 9px; }
+  #unlock-progress { position:relative; height:20px; background:#10161f; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; overflow:hidden; }
+  #unlock-bar { height:100%; background:linear-gradient(90deg,#e8a34d,#ffd34d); width:0%; }
+  #unlock-next { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#f4f1e8; text-shadow:0 1px 2px #000; }
+  #challenge-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .challenge-card { text-align:left; background:#1d2733; border:1px solid var(--line); border-radius:9px; padding:8px 10px; color:#f4f1e8; cursor:pointer; font-family:inherit; }
+  .challenge-card b { display:block; font-size:13px; }
+  .challenge-card span { color:#ffd34d; font-size:14px; letter-spacing:2px; }
+  .challenge-card small { display:block; color:#9fb4c9; font-size:10.5px; line-height:1.35; margin-top:2px; }
+  .challenge-card.locked { opacity:0.55; cursor:default; }
+  .challenge-card:not(.locked):hover { border-color:var(--accent); }
   #goalcard { margin-left:auto; background:#141d28; border:1px solid var(--accent); border-radius:8px; padding:4px 12px; max-width:430px; }
   #goalcard b { color:var(--accent); font-size:15px; letter-spacing:.05em; }
   #goalcard p { margin:1px 0 0; font-size:12.5px; color:#d7e3ef; }
   #stage { flex:1; display:flex; min-height:0; }
   #toolbar { width:132px; background:var(--panel); border-right:2px solid var(--line); padding:10px 8px; display:flex; flex-direction:column; gap:6px; overflow-y:auto; z-index:4; }
   #toolbar h3, #sidepanel h3 { margin:2px 0 4px; font-size:10px; letter-spacing:.18em; color:#9fb4c9; text-transform:uppercase; }
-  .tool { display:flex; align-items:center; gap:7px; width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--ink); cursor:pointer; font-size:14px; font-weight:600; text-align:left; }
+  .tool { display:flex; align-items:center; gap:6px; width:100%; padding:4px 7px; border:1px solid var(--line); border-radius:7px; background:var(--panel2); color:var(--ink); cursor:pointer; font-size:12.5px; font-weight:600; text-align:left; }
   .tool:hover { border-color:var(--accent); }
   .tool.active { background:var(--accent); color:#241a02; border-color:#ffd07a; }
-  .tool .sw { width:18px; height:18px; border-radius:4px; flex:none; border:1px solid rgba(0,0,0,.4); }
+  .tool .sw { width:15px; height:15px; border-radius:4px; flex:none; border:1px solid rgba(0,0,0,.4); }
   .tool .key { margin-left:auto; font-size:10px; opacity:.65; font-weight:700; }
   #canvaswrap { flex:1; position:relative; min-width:0; background:#0d1219; }
   #game { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair; }
   #banner { position:absolute; left:50%; top:64px; transform:translateX(-50%); background:rgba(20,29,40,.92); border:2px solid var(--accent2); border-radius:12px; padding:10px 26px; text-align:center; display:none; z-index:6; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  #canvaswrap.panel-open #banner { left:auto; right:14px; top:14px; transform:none; }
+  #editor-chip { position:absolute; left:14px; top:14px; background:rgba(20,29,40,.92); border:2px solid #4fd1a5; border-radius:9px; padding:6px 12px; font-size:13px; font-weight:700; color:#4fd1a5; z-index:6; }
   #banner b { font-size:30px; letter-spacing:.08em; color:var(--accent2); }
   #banner p { margin:2px 0 0; font-size:14px; color:#e8f2fb; }
   #sidepanel { width:168px; background:var(--panel); border-left:2px solid var(--line); padding:10px; display:flex; flex-direction:column; gap:8px; overflow-y:auto; z-index:4; }
@@ -64,7 +81,7 @@
     <div class="stat"><b id="stat-objects">0</b><span>Objects</span></div>
     <div class="stat"><b id="stat-height">0 m</b><span>Tallest build</span></div>
     <div class="stat"><b id="stat-damage">0%</b><span>Demolition</span></div>
-    <div class="stat"><b id="stat-stars">★ 0/18</b><span>Stars</span></div>
+    <div class="stat"><b id="stat-stars">★ 0/54</b><span>Stars</span></div>
     <div class="zoomctl"><button class="btn" id="zoom-out" title="Zoom out (-)">−</button><button class="btn" id="zoom-reset" title="Reset view">⌂</button><button class="btn" id="zoom-in" title="Zoom in (+)">+</button></div>
     <div id="goalcard"><b id="goal-title">FREE PLAY</b><p id="goal-text">Build anything. Break everything. Pick a challenge below for stars.</p></div>
   </header>
@@ -78,10 +95,18 @@
       <button class="tool" data-tool="tnt"><span class="sw" style="background:#d63c2f"></span>TNT barrel<span class="key">5</span></button>
       <button class="tool" data-tool="balloon"><span class="sw" style="background:#ff7eb6;border-radius:50%"></span>Balloon<span class="key">6</span></button>
       <button class="tool" data-tool="ramp"><span class="sw" style="background:#5b7a99"></span>Ramp<span class="key">7</span></button>
+      <button class="tool" data-tool="fan"><span class="sw" style="background:#7fd4ff;border-radius:50%"></span>Fan<span class="key">Q</span></button>
+      <button class="tool" data-tool="magnet"><span class="sw" style="background:#e23b2e"></span>Magnet<span class="key">E</span></button>
+      <button class="tool" data-tool="gear"><span class="sw" style="background:#c9a227"></span>Gear<span class="key">T</span></button>
+      <button class="tool" data-tool="sensor"><span class="sw" style="background:#3fae6a"></span>Sensor<span class="key">Y</span></button>
       <h3>Connect</h3>
       <button class="tool" data-tool="rope"><span class="sw" style="background:repeating-linear-gradient(45deg,#d8c690 0 3px,#8a7a4d 3px 6px)"></span>Rope<span class="key">8</span></button>
       <button class="tool" data-tool="spring"><span class="sw" style="background:repeating-linear-gradient(90deg,#9fb4c9 0 2px,transparent 2px 5px)"></span>Spring<span class="key">9</span></button>
       <button class="tool" data-tool="weld"><span class="sw" style="background:#ffb02e"></span>Weld<span class="key">0</span></button>
+      <button class="tool" data-tool="piston"><span class="sw" style="background:#9fb4c9"></span>Piston<span class="key">P</span></button>
+      <button class="tool" data-tool="hinge"><span class="sw" style="background:#7fd4c1"></span>Hinge<span class="key">H</span></button>
+      <button class="tool" data-tool="pulley"><span class="sw" style="background:#d8c9a8"></span>Pulley<span class="key">U</span></button>
+      <button class="tool" data-tool="slider"><span class="sw" style="background:#9fb4c7"></span>Slider<span class="key">L</span></button>
       <h3>Interact</h3>
       <button class="tool active" data-tool="grab"><span class="sw" style="background:#4fd1a5"></span>Grab / drag<span class="key">G</span></button>
       <button class="tool" data-tool="blast"><span class="sw" style="background:#ff5d5d;border-radius:50%"></span>Blast<span class="key">B</span></button>
@@ -89,7 +114,13 @@
     </nav>
     <div id="canvaswrap">
       <canvas id="game" width="1280" height="800" aria-label="TumbleWorks physics sandbox: build structures, vehicles and catapults, then smash them"></canvas>
+      <div id="editor-chip" hidden>LEVEL EDITOR — click places the goal zone, wheel resizes, R rotates</div>
       <div id="banner"><b id="banner-title">CHALLENGE COMPLETE</b><p id="banner-text"></p></div>
+      <div id="challenge-panel" hidden>
+        <div class="panel-head"><b>CHALLENGE SELECT</b><span id="challenge-total">★ 0/54 stars</span><button class="btn" id="challenge-close">✕</button></div>
+        <div id="unlock-progress"><div id="unlock-bar"></div><span id="unlock-next"></span></div>
+        <div id="challenge-grid"></div>
+      </div>
     </div>
     <aside id="sidepanel">
       <h3>Material</h3>
@@ -104,13 +135,33 @@
       <label class="slider">Wind <span id="wind-val">0</span><input id="wind" type="range" min="-300" max="300" step="20" value="0"></label>
       <label class="chk"><input id="snap" type="checkbox" checked> Grid snap (precise placement)</label>
       <label class="chk"><input id="trails" type="checkbox" checked> Motion trails</label>
+      <label class="chk"><input id="night" type="checkbox"> Night mode</label>
+      <label class="chk"><input id="water" type="checkbox"> Flood the workshop</label>
       <h3>How to play</h3>
       <p style="font-size:12px;color:#c9d8e8;margin:0;line-height:1.5">Click to place parts. <b>R</b> rotates, mouse wheel resizes. Drag with Grab to throw. Rope/Weld: click two parts. <b>Arrows</b> drive wheeled builds. <b>Space</b> pauses, <b>S</b> slow-mo, <b>Ctrl+Z</b> undo. <b>+ / −</b> zoom the camera.</p>
       <h3>Workshop</h3>
-      <p class="features">Rope · Spring · Weld · TNT · Balloon<br>6 challenges · 6 presets · Undo</p>
+      <p class="features">Rope · Spring · Weld · Piston · Hinge · TNT · Balloon · Fan · Magnet · Gear<br>18 challenges · 6 presets · Level editor · Undo</p>
       <div class="save-row">
         <button class="btn" id="btn-save">Save build</button>
         <button class="btn" id="btn-load">Load build</button>
+      </div>
+      <div class="save-row">
+        <button class="btn" id="btn-challenges">Challenge select ★</button>
+      </div>
+      <div class="save-row">
+        <button class="btn" id="btn-editor">Level editor</button>
+      </div>
+      <div class="save-row">
+        <button class="btn" id="btn-save-puzzle">Save puzzle</button>
+        <button class="btn" id="btn-load-puzzle">Load puzzle</button>
+      </div>
+      <div class="save-row">
+        <button class="btn" id="btn-copy-code">Copy puzzle code</button>
+        <button class="btn" id="btn-load-code">Load from code</button>
+      </div>
+      <div class="save-row">
+        <button class="btn" id="btn-lock">Lock starting parts</button>
+        <button class="btn" id="btn-lock-mode">Lock mode: click parts</button>
       </div>
     </aside>
   </div>
@@ -128,6 +179,18 @@
     <button class="btn primary" data-challenge="demolition">★ Demolition Derby</button>
     <button class="btn primary" data-challenge="skyhigh">★ Sky High</button>
     <button class="btn primary" data-challenge="lifter">★ Heavy Lifter</button>
+    <button class="btn primary" data-challenge="domino">★ Domino Run</button>
+    <button class="btn primary" data-challenge="bullseye">★ Bullseye</button>
+    <button class="btn primary" data-challenge="chain">★ Chain Reaction</button>
+    <button class="btn primary" data-challenge="splash">★ Splashdown</button>
+    <button class="btn primary" data-challenge="total">★ Total Demolition</button>
+    <button class="btn primary" data-challenge="world">★ Around the World</button>
+    <button class="btn primary" data-challenge="pulley">★ Pulley Power</button>
+    <button class="btn primary" data-challenge="dive">★ High Dive</button>
+    <button class="btn primary" data-challenge="slider">★ Slider Gate</button>
+    <button class="btn primary" data-challenge="rescue">★ Flood Rescue</button>
+    <button class="btn primary" data-challenge="sweep">★ Sensor Sweep</button>
+    <button class="btn primary" data-challenge="haul">★ Heavy Haul</button>
     <div class="sep"></div>
     <button class="btn" id="btn-pause">Pause</button>
     <button class="btn" id="btn-slow">Slow-mo</button>
