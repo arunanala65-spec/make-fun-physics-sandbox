@@ -380,9 +380,9 @@ export function stepPhysics(bodies, joints, dt, env) {
     body.vx += (env.gravityX + env.windX * (body.balloon ? 2.2 : 0.25)) * dt;
     body.vy += env.gravityY * dt;
     if (body.balloon) {
-      body.vy -= 1500 * dt; // buoyancy beats gravity
+      body.vy -= 2300 * dt; // buoyancy beats gravity, strong enough to lift a roped crate
       body.vx *= 1 - 0.6 * dt;
-      body.vy *= 1 - 1.2 * dt;
+      body.vy *= 1 - 1.6 * dt;
     }
     if (body.wheel && body.motor !== 0) {
       // Arcade drive: spin the wheel at a steady rate and push it forward.

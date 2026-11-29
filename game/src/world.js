@@ -1,14 +1,20 @@
-// TumbleWorks world: owns every body and joint, spawns parts, builds the
-// preset constructions (tower, castle, bridge, catapult, car, dominoes),
-// runs the three challenges, particles, explosions and scoring.
+// TumbleWorks world — the single owner of simulation state.
+// Sections: body/joint storage and undo history · part spawning · preset
+// delegation (builders live in presets.js) · the four scored challenges
+// with star progression · explosions and TNT chain reactions · impact
+// scoring, damage and demolition · particles, floaters and shockwaves.
+// Physics integration lives in physics.js; drawing lives in render.js.
 
 import { BASE_GRAVITY, CHALLENGES, GROUND_Y, MAX_BODIES, PARTS, STEP, SUBSTEPS, WORLD_W } from './config.js';
 import { applyExplosion, createBody, createJoint, resetBodyIds, stepPhysics } from './physics.js';
 import { makeRng, rngRange } from './rng.js';
+import { buildBridge, buildCar, buildCastle, buildCatapult, buildDominoes, buildTower } from './presets.js';
 
 export class World {
   constructor(seed = 1) {
     this.rng = makeRng(seed);
+    // Star progression survives clears and resets within a session.
+    this.stars = { topple: 0, bridge: 0, launch: 0, demolition: 0, skyhigh: 0, lifter: 0 };
     this.reset();
   }
 
@@ -114,6 +120,54 @@ export class World {
     if (this.undoStack.length > 24) this.undoStack.shift();
   }
 
+  /** Serialize the current build (parts + joints) to plain JSON data so
+   * the player can save a contraption and load it back later. */
+  serializeBuild() {
+    const bodies = this.bodies.filter((b) => b.part !== 'ground');
+    const index = new Map(bodies.map((b, i) => [b.id, i]));
+    return {
+      bodies: bodies.map((b) => ({
+        kind: b.kind, x: b.x, y: b.y, angle: b.angle, w: b.w, h: b.h, r: b.r,
+        material: b.material, part: b.part, isStatic: b.isStatic,
+        tnt: b.tnt, balloon: b.balloon, wheel: b.wheel, golden: b.golden,
+        hp: Number.isFinite(b.hp) ? b.hp : null, damage: b.damage,
+      })),
+      joints: this.joints
+        .filter((j) => index.has(j.a.id) && index.has(j.b.id))
+        .map((j) => ({
+          kind: j.kind, a: index.get(j.a.id), b: index.get(j.b.id),
+          localA: j.localA, localB: j.localB,
+          restLength: j.restLength, stiffness: j.stiffness,
+        })),
+    };
+  }
+
+  loadBuild(data) {
+    if (!data || !Array.isArray(data.bodies)) return false;
+    this.pushUndo();
+    const ground = this.bodies.filter((b) => b.part === 'ground');
+    const built = data.bodies.map((s) => {
+      const body = createBody({
+        kind: s.kind, x: s.x, y: s.y, w: s.w, h: s.h, r: s.r, angle: s.angle,
+        material: s.material, part: s.part, isStatic: s.isStatic,
+        tnt: s.tnt, balloon: s.balloon, wheel: s.wheel, golden: s.golden,
+      });
+      body.hp = s.hp === null ? Infinity : s.hp;
+      body.damage = s.damage || 0;
+      body.sleeping = true;
+      return body;
+    });
+    this.bodies = [...ground, ...built];
+    this.joints = (data.joints || [])
+      .filter((j) => built[j.a] && built[j.b])
+      .map((j) => ({
+        id: 0, kind: j.kind, a: built[j.a], b: built[j.b],
+        localA: j.localA, localB: j.localB,
+        restLength: j.restLength, stiffness: j.stiffness, broken: false,
+      }));
+    return true;
+  }
+
   undo() {
     const snapshot = this.undoStack.pop();
     if (!snapshot) return false;
@@ -160,112 +214,19 @@ export class World {
   // ---------- presets: one-click constructions ----------
 
   presetTower(cx = 640) {
-    this.pushUndo();
-    const rows = 7;
-    for (let row = 0; row < rows; row++) {
-      const y = GROUND_Y - 23 - row * 45;
-      for (const dx of [-45, 0, 45]) {
-        const crate = this.addBody(createBody({ kind: 'box', x: cx + dx, y, w: 44, h: 44, material: 'wood', part: 'crate' }));
-        if (crate) crate.sleeping = true; // presets start asleep: frozen until disturbed
-      }
-    }
-    const top = createBody({ kind: 'box', x: cx, y: GROUND_Y - 23 - rows * 45, w: 44, h: 44, material: 'gold', part: 'crate', golden: true });
-    this.addBody(top);
-    top.sleeping = true;
-    return top;
+    return buildTower(this, cx);
   }
 
   presetCastle(cx = 640) {
-    this.pushUndo();
-    // Two towers with a bridge plank and a flag ball on top.
-    for (const towerX of [cx - 190, cx + 190]) {
-      for (let row = 0; row < 5; row++) {
-        const y = GROUND_Y - 23 - row * 46;
-        const left = this.addBody(createBody({ kind: 'box', x: towerX - 24, y, w: 44, h: 44, material: 'stone', part: 'crate' }));
-        const right = this.addBody(createBody({ kind: 'box', x: towerX + 24, y, w: 44, h: 44, material: 'stone', part: 'crate' }));
-        if (left) left.sleeping = true;
-        if (right) right.sleeping = true;
-      }
-    }
-    const bridgeY = GROUND_Y - 23 - 5 * 46;
-    const bridgePlank = this.addBody(createBody({ kind: 'box', x: cx, y: bridgeY, w: 430, h: 18, material: 'wood', part: 'plank' }));
-    if (bridgePlank) bridgePlank.sleeping = true;
-    for (let i = 0; i < 4; i++) {
-      const crate = this.addBody(createBody({ kind: 'box', x: cx - 90 + i * 60, y: bridgeY - 32, w: 44, h: 44, material: 'wood', part: 'crate' }));
-      if (crate) crate.sleeping = true;
-    }
-    const ball = this.addBody(createBody({ kind: 'circle', x: cx, y: bridgeY - 92, r: 24, material: 'rubber', part: 'ball' }));
-    if (ball) ball.sleeping = true;
-    // TNT tucked at the base, ready to bring it all down.
-    const tnt = createBody({ kind: 'box', x: cx - 190, y: GROUND_Y - 27, w: 40, h: 52, material: 'wood', part: 'tnt', tnt: true });
-    tnt.hp = 60;
-    this.addBody(tnt);
-    return tnt;
+    return buildCastle(this, cx);
   }
 
   presetBridge() {
-    this.pushUndo();
-    const cliffY = GROUND_Y - 90;
-    const cliffs = [];
-    for (const side of [0, 1]) {
-      const cx = side === 0 ? 180 : 1100;
-      const cliff = createBody({ kind: 'box', x: cx, y: cliffY + 45, w: 330, h: 90, isStatic: true, material: 'stone', part: 'cliff' });
-      cliff.sleeping = true;
-      this.bodies.push(cliff);
-      cliffs.push(cliff);
-    }
-    // A rope bridge of planks between the cliffs, roped to the cliffs
-    // themselves. Plank centres step by exactly one plank width and the end
-    // ropes tie to points one half-plank beyond the outer planks, so the
-    // chain is nearly taut with only a gentle sag.
-    let previous = cliffs[0];
-    let previousAnchor = { x: 346, y: cliffY + 6 };
-    const planks = [];
-    for (let i = 0; i < 6; i++) {
-      const x = 392 + i * 92;
-      const plank = createBody({ kind: 'box', x, y: cliffY + 6, w: 92, h: 14, material: 'wood', part: 'plank' });
-      this.addBody(plank);
-      planks.push(plank);
-      this.joints.push(createJoint('rope', previous, plank, { anchorA: previousAnchor, anchorB: { x: plank.x - 46, y: plank.y } }));
-      previous = plank;
-      previousAnchor = { x: plank.x + 46, y: plank.y };
-    }
-    this.joints.push(createJoint('rope', previous, cliffs[1], { anchorA: previousAnchor, anchorB: { x: 898, y: cliffY + 6 } }));
-    const ball = createBody({ kind: 'circle', x: 150, y: cliffY - 30, r: 24, material: 'rubber', part: 'ball' });
-    ball.vx = 150;
-    this.addBody(ball);
-    return { ball, planks };
+    return buildBridge(this);
   }
 
   presetCatapult(cx = 300) {
-    this.pushUndo();
-    const baseY = GROUND_Y - 12;
-    // Static base: the catapult stays planted when the arm snaps forward.
-    const base = createBody({ kind: 'box', x: cx, y: baseY, w: 190, h: 24, material: 'steel', part: 'plank', isStatic: true });
-    base.sleeping = true;
-    this.addBody(base);
-    for (const dx of [-70, 70]) {
-      const wheel = createBody({ kind: 'circle', x: cx + dx, y: GROUND_Y - 22, r: 22, material: 'steel', part: 'wheel', wheel: true });
-      this.addBody(wheel);
-      this.joints.push(createJoint('weld', base, wheel, { anchorA: { x: cx + dx, y: GROUND_Y - 22 }, anchorB: { x: cx + dx, y: GROUND_Y - 22 } }));
-    }
-    // The throwing arm on a hinge (a zero-length rope acts as a pin joint),
-    // leaning back with the ball resting on its tip, ready to snap forward.
-    const armAngle = -0.65;
-    const arm = createBody({ kind: 'box', x: cx + 30, y: baseY - 70, w: 18, h: 190, angle: armAngle, material: 'steel', part: 'plank' });
-    this.addBody(arm);
-    this.joints.push(createJoint('rope', base, arm, { anchorA: { x: cx + 10, y: baseY - 10 }, anchorB: { x: cx + 10, y: baseY - 10 }, restLength: 2 }));
-    const stop = createBody({ kind: 'box', x: cx + 120, y: baseY - 30, w: 30, h: 60, isStatic: true, material: 'stone', part: 'cliff' });
-    stop.sleeping = true;
-    this.bodies.push(stop);
-    const tipX = arm.x + 95 * Math.sin(armAngle);
-    const tipY = arm.y - 95 * Math.cos(armAngle);
-    const ball = createBody({ kind: 'circle', x: tipX, y: tipY - 18, r: 20, material: 'rubber', part: 'ball' });
-    this.addBody(ball);
-    ball.sleeping = true; // stays cupped on the arm tip until fired
-    this.catapultArm = arm;
-    this.catapultLoaded = ball;
-    return { arm, ball };
+    return buildCatapult(this, cx);
   }
 
   fireCatapult() {
@@ -289,38 +250,11 @@ export class World {
   }
 
   presetCar(cx = 420) {
-    this.pushUndo();
-    const chassisY = GROUND_Y - 66;
-    const chassis = createBody({ kind: 'box', x: cx, y: chassisY, w: 210, h: 30, material: 'steel', part: 'plank' });
-    this.addBody(chassis);
-    const cabin = createBody({ kind: 'box', x: cx - 10, y: chassisY - 34, w: 96, h: 38, material: 'steel', part: 'crate' });
-    this.addBody(cabin);
-    this.joints.push(createJoint('weld', chassis, cabin, { anchorA: { x: cx - 10, y: chassisY - 15 }, anchorB: { x: cx - 10, y: chassisY - 15 } }));
-    const wheels = [];
-    for (const dx of [-72, 72]) {
-      const wheel = createBody({ kind: 'circle', x: cx + dx, y: GROUND_Y - 24, r: 24, material: 'rubber', part: 'wheel', wheel: true });
-      this.addBody(wheel);
-      wheels.push(wheel);
-      // Axle weld at the wheel centre: the wheel stays under the chassis
-      // but still spins freely, so the motor can drive the car.
-      this.joints.push(createJoint('weld', chassis, wheel, { anchorA: { x: cx + dx, y: GROUND_Y - 24 }, anchorB: { x: cx + dx, y: GROUND_Y - 24 } }));
-    }
-    const ramp = createBody({ kind: 'box', x: cx + 330, y: GROUND_Y - 52, w: 260, h: 18, angle: -0.38, isStatic: true, material: 'stone', part: 'ramp' });
-    ramp.sleeping = true;
-    this.bodies.push(ramp);
-    for (const wheel of wheels) wheel.motor = 1;
-    return { chassis, wheels };
+    return buildCar(this, cx);
   }
 
   presetDominoes(cx = 340) {
-    this.pushUndo();
-    for (let i = 0; i < 12; i++) {
-      this.addBody(createBody({ kind: 'box', x: cx + i * 52, y: GROUND_Y - 42, w: 16, h: 84, material: i % 3 === 0 ? 'ice' : 'wood', part: 'plank' }));
-    }
-    const ball = createBody({ kind: 'circle', x: cx - 90, y: GROUND_Y - 120, r: 20, material: 'rubber', part: 'ball' });
-    ball.vx = 260;
-    this.addBody(ball);
-    return ball;
+    return buildDominoes(this, cx);
   }
 
   runPreset(name) {
@@ -357,6 +291,14 @@ export class World {
     } else if (name === 'demolition') {
       this.presetCastle(460);
       this.presetTower(980);
+    } else if (name === 'skyhigh') {
+      // Starter parts on the ground: enough crates and planks for a 10 m
+      // stack if the player builds a wide, careful base.
+      for (let i = 0; i < 8; i++) this.spawnPart('crate', 300 + i * 52, GROUND_Y - 22, 'wood', 1, 0);
+      for (let i = 0; i < 4; i++) this.spawnPart('plank', 760 + i * 60, GROUND_Y - 12, 'wood', 1, 0);
+    } else if (name === 'lifter') {
+      const heavy = this.spawnPart('crate', 640, GROUND_Y - 22, 'wood', 1, 0);
+      this.liftCrate = heavy;
     }
   }
 
@@ -375,11 +317,17 @@ export class World {
       }
     }
     if (this.challenge === 'demolition' && this.demolition >= 90) return this.completeChallenge();
+    if (this.challenge === 'skyhigh' && this.tallestBuild() >= 10) return this.completeChallenge();
+    if (this.challenge === 'lifter' && this.liftCrate) {
+      // Lifted clear of the ground and not just flung by an explosion.
+      if (this.liftCrate.y < GROUND_Y - 200 && Math.abs(this.liftCrate.vy) < 450) return this.completeChallenge();
+    }
     return null;
   }
 
   completeChallenge() {
     this.challengeDone = true;
+    this.stars[this.challenge] = 3;
     const bonus = CHALLENGES[this.challenge].bonus;
     this.score += bonus;
     this.burst(640, 300, 70, '#4fd1a5', 420, 1.6, 500, 5);
@@ -428,6 +376,11 @@ export class World {
         if (points >= 40) this.floater(event.x, event.y - 16, `+${points}`, '#ffd34d');
       }
       this.burst(event.x, event.y, 4, '#c9b896', 130, 0.5, 320, 3);
+      // Hard landings kick up a proper dust cloud, so the ground itself
+      // reacts to force instead of only the parts.
+      if ((event.a.isStatic || event.b.isStatic) && event.speed > 200) {
+        this.burst(event.x, Math.min(event.y, GROUND_Y - 6), 10, '#d8c9a8', 170, 0.7, 260, 5);
+      }
       for (const body of [event.a, event.b]) {
         if (body.isStatic) continue;
         hardestHit.set(body, Math.max(hardestHit.get(body) || 0, event.speed));

@@ -16,25 +16,26 @@ export const RESTITUTION_CUTOFF = 60; // below this impact speed, no bounce
 // Materials: density drives mass (weight you can feel), friction grips,
 // restitution bounces. Colours are the base fill; render.js adds texture.
 export const MATERIALS = {
-  wood:   { label: 'Wood',   density: 0.0016, friction: 0.55, restitution: 0.12, fill: '#c98d4b', edge: '#8a5a28', breakable: true },
-  steel:  { label: 'Steel',  density: 0.0045, friction: 0.35, restitution: 0.05, fill: '#8fa3b8', edge: '#4d5f73', breakable: false },
-  rubber: { label: 'Rubber', density: 0.0011, friction: 0.85, restitution: 0.82, fill: '#e2543e', edge: '#8f2f20', breakable: false },
-  ice:    { label: 'Ice',    density: 0.0009, friction: 0.04, restitution: 0.25, fill: '#bfe6f5', edge: '#6fb3cc', breakable: true },
-  gold:   { label: 'Gold',   density: 0.0030, friction: 0.45, restitution: 0.10, fill: '#ffd34d', edge: '#a87e14', breakable: false },
-  stone:  { label: 'Stone',  density: 0.0032, friction: 0.70, restitution: 0.02, fill: '#7d8894', edge: '#4a545e', breakable: false },
+  wood:   { label: 'Wood',   density: 0.0016, friction: 0.55, restitution: 0.12, fill: '#eda24a', edge: '#5f3a10', breakable: true },
+  steel:  { label: 'Steel',  density: 0.0045, friction: 0.35, restitution: 0.05, fill: '#c3d5ea', edge: '#2e3d52', breakable: false },
+  rubber: { label: 'Rubber', density: 0.0011, friction: 0.85, restitution: 0.82, fill: '#ff4d3d', edge: '#6e1508', breakable: false },
+  ice:    { label: 'Ice',    density: 0.0009, friction: 0.04, restitution: 0.25, fill: '#aee9ff', edge: '#2f7ea6', breakable: true },
+  gold:   { label: 'Gold',   density: 0.0030, friction: 0.45, restitution: 0.10, fill: '#ffd700', edge: '#7a5800', breakable: false },
+  stone:  { label: 'Stone',  density: 0.0032, friction: 0.70, restitution: 0.02, fill: '#9fb0c0', edge: '#333f4d', breakable: false },
 };
 
 export const PALETTE = {
-  skyTop: '#22344a',
-  skyBottom: '#3d5a78',
-  grid: 'rgba(160,200,240,0.10)',
-  ground: '#2e3d2b',
-  groundTop: '#4a6b3f',
+  skyTop: '#2b2a6b',
+  skyMid: '#ff7e5f',
+  skyBottom: '#feb47b',
+  grid: 'rgba(255,255,255,0.07)',
+  ground: '#1f2a1e',
+  groundTop: '#57cc5a',
   wall: '#33465c',
   rope: '#d8c690',
-  spring: '#c7d6e6',
+  spring: '#ffd34d',
   weld: '#ffb02e',
-  ghost: 'rgba(255,176,46,0.55)',
+  ghost: 'rgba(255,255,255,0.5)',
   goal: '#4fd1a5',
   text: '#f4f1e8',
 };
@@ -69,6 +70,16 @@ export const CHALLENGES = {
   demolition: {
     title: 'DEMOLITION DERBY',
     text: 'Wreck the castle and the tower until demolition hits 90%. TNT is your friend!',
+    bonus: 1500,
+  },
+  skyhigh: {
+    title: 'SKY HIGH',
+    text: 'Stack crates and planks until your tallest build reaches 10 metres. Wide base, gentle hands!',
+    bonus: 1500,
+  },
+  lifter: {
+    title: 'HEAVY LIFTER',
+    text: 'Get the crate 5 metres off the ground. Balloons, ropes, springs or a crane — your call!',
     bonus: 1500,
   },
 };

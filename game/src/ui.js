@@ -85,6 +85,24 @@ export class GameUI {
       this.setGoalCard('FREE PLAY', 'Build anything. Break everything. Pick a challenge for stars.');
       this.sound.click();
     });
+    this.el('btn-save').addEventListener('click', () => {
+      try {
+        localStorage.setItem('tumbleworks-build', JSON.stringify(this.world.serializeBuild()));
+        this.setGoalCard('BUILD SAVED', 'Your contraption is stored in this browser. Load it any time.');
+      } catch { this.setGoalCard('SAVE FAILED', 'This browser would not store the build.'); }
+      this.sound.click();
+    });
+    this.el('btn-load').addEventListener('click', () => {
+      try {
+        const raw = localStorage.getItem('tumbleworks-build');
+        if (raw && this.world.loadBuild(JSON.parse(raw))) {
+          this.setGoalCard('BUILD LOADED', 'Your saved contraption is back on the field.');
+        } else {
+          this.setGoalCard('NOTHING SAVED', 'Save a build first, then load it back here.');
+        }
+      } catch { this.setGoalCard('LOAD FAILED', 'The saved build could not be read.'); }
+      this.sound.click();
+    });
   }
 
   startChallenge(name) {
@@ -129,5 +147,20 @@ export class GameUI {
     this.el('stat-objects').textContent = String(dynamic);
     this.el('stat-height').textContent = `${this.world.tallestBuild().toFixed(1)} m`;
     this.el('stat-damage').textContent = `${Math.round(this.world.demolition)}%`;
+    const totalStars = Object.values(this.world.stars).reduce((sum, n) => sum + n, 0);
+    this.el('stat-stars').textContent = `★ ${totalStars}/18`;
+    this.syncChallengeStars();
+  }
+
+  /** Challenge buttons carry the star progression: earned stars fill in,
+   * the rest stay hollow, so the goal loop is visible at a glance. */
+  syncChallengeStars() {
+    const labels = { topple: 'Topple Tower', bridge: 'Bridge Gap', launch: 'Launch Hoop', demolition: 'Demolition', skyhigh: 'Sky High', lifter: 'Heavy Lift' };
+    for (const button of document.querySelectorAll('[data-challenge]')) {
+      const key = button.dataset.challenge;
+      const earned = this.world.stars[key] || 0;
+      const text = `${labels[key]} ${'★'.repeat(earned)}${'☆'.repeat(3 - earned)}`;
+      if (button.textContent !== text) button.textContent = text;
+    }
   }
 }

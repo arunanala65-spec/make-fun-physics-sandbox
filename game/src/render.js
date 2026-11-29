@@ -12,6 +12,7 @@ export function drawWorld(ctx, world, view) {
   ctx.translate(shakeX, shakeY);
   drawBackground(ctx, world);
   drawGoalZone(ctx, world);
+  drawGroundShadows(ctx, world);
   drawTrails(ctx, world, view);
   drawJoints(ctx, world);
   for (const body of world.bodies) drawBody(ctx, body, view);
@@ -25,28 +26,82 @@ export function drawWorld(ctx, world, view) {
 }
 
 function drawBackground(ctx, world) {
+  // Sunset workshop: indigo zenith melting into orange at the horizon,
+  // so every part pops against the sky even at thumbnail size.
   const gradient = ctx.createLinearGradient(0, 0, 0, WORLD_H);
   gradient.addColorStop(0, PALETTE.skyTop);
+  gradient.addColorStop(0.55, PALETTE.skyMid);
   gradient.addColorStop(1, PALETTE.skyBottom);
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-  // Blueprint grid.
+  // Low sun with a halo, top right.
+  ctx.save();
+  // Halftone print dots in the top-left sky: a comic-poster texture
+  // that keeps the sunset from reading as a plain gradient.
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  for (let row = 0; row < 12; row++) {
+    for (let col = 0; col < 20; col++) {
+      const hx = 26 + col * 21 + (row % 2) * 10;
+      const hy = 26 + row * 21;
+      const hr = Math.max(0.6, 3.2 - (col + row) * 0.09);
+      ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Striped retro sun: banded poster colours inside the disc, gaps
+  // widening toward the horizon. The one motif that is ours.
+  ctx.shadowColor = '#ffd34d';
+  ctx.shadowBlur = 28;
+  ctx.fillStyle = '#ffe27a';
+  ctx.beginPath(); ctx.arc(1050, 300, 52, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(1050, 300, 52, 0, Math.PI * 2); ctx.clip();
+  const bands = ['#fff3b0', '#ffe27a', '#ffd34d', '#ff9e4d', '#ff6b4a'];
+  let bandY = 248;
+  for (let i = 0; i < bands.length; i++) {
+    const bandH = 15 - i * 1.6;
+    ctx.fillStyle = bands[i];
+    ctx.fillRect(998, bandY, 104, bandH);
+    bandY += bandH + 2 + i * 1.8;
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Chunky clouds.
+  ctx.fillStyle = 'rgba(255,244,230,0.85)';
+  for (const [cx, cy, s] of [[240, 110, 1], [640, 70, 0.7], [880, 170, 0.85]]) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 70 * s, 24 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 42 * s, cy + 8 * s, 44 * s, 18 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 46 * s, cy + 6 * s, 48 * s, 20 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Distant hill silhouettes, two depths.
+  ctx.fillStyle = 'rgba(43,42,107,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  ctx.quadraticCurveTo(260, GROUND_Y - 150, 560, GROUND_Y - 60);
+  ctx.quadraticCurveTo(900, GROUND_Y - 170, WORLD_W, GROUND_Y - 70);
+  ctx.lineTo(WORLD_W, GROUND_Y);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(31,42,30,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  ctx.quadraticCurveTo(380, GROUND_Y - 80, 760, GROUND_Y - 30);
+  ctx.quadraticCurveTo(1040, GROUND_Y - 95, WORLD_W, GROUND_Y - 40);
+  ctx.lineTo(WORLD_W, GROUND_Y);
+  ctx.closePath(); ctx.fill();
+
+  // Faint blueprint grid over the sky.
   ctx.strokeStyle = PALETTE.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = 0; x <= WORLD_W; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, GROUND_Y); }
   for (let y = 0; y <= GROUND_Y; y += 40) { ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); }
   ctx.stroke();
-
-  // Workshop shelves silhouette.
-  ctx.fillStyle = 'rgba(10,16,24,0.35)';
-  ctx.fillRect(60, 120, 300, 10);
-  ctx.fillRect(920, 96, 300, 10);
-  ctx.fillRect(80, 78, 42, 42);
-  ctx.fillRect(140, 88, 30, 32);
-  ctx.beginPath(); ctx.arc(1010, 72, 24, 0, Math.PI * 2); ctx.fill();
-  ctx.fillRect(1080, 58, 54, 38);
 
   // Height ruler so builds read at a glance.
   ctx.fillStyle = 'rgba(244,241,232,0.55)';
@@ -74,6 +129,25 @@ function drawBackground(ctx, world) {
   }
 }
 
+/** Soft shadows projected onto the ground plane: the cheapest way to
+ * make weight read true. A part near the ground casts a dark, tight
+ * shadow; the higher it flies, the wider and fainter the shadow gets. */
+function drawGroundShadows(ctx, world) {
+  ctx.save();
+  for (const body of world.bodies) {
+    if (body.isStatic || body.part === 'ground') continue;
+    const reach = body.kind === 'circle' ? body.r : Math.max(body.w, body.h) / 2;
+    const height = Math.max(0, GROUND_Y - (body.y + reach));
+    const alpha = Math.max(0.05, 0.34 - height * 0.00055);
+    const width = reach * (1.15 + height * 0.0012);
+    ctx.fillStyle = `rgba(8,12,8,${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(body.x, GROUND_Y + 9, width, Math.max(4, reach * 0.22), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawGoalZone(ctx, world) {
   if (world.challenge === 'bridge') {
     ctx.save();
@@ -85,8 +159,11 @@ function drawGoalZone(ctx, world) {
     ctx.strokeRect(1000, GROUND_Y - 170, 270, 80);
     ctx.setLineDash([]);
     ctx.fillStyle = PALETTE.goal;
-    ctx.font = 'bold 19px "Segoe UI", sans-serif';
+    ctx.font = 'bold 24px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText('GOAL ZONE', 1135, GROUND_Y - 184);
     ctx.fillText('GOAL ZONE', 1135, GROUND_Y - 184);
     ctx.restore();
   }
@@ -94,16 +171,19 @@ function drawGoalZone(ctx, world) {
     const { x, y, r } = world.hoop;
     ctx.save();
     ctx.strokeStyle = PALETTE.goal;
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 11;
     ctx.shadowColor = PALETTE.goal;
-    ctx.shadowBlur = 22;
+    ctx.shadowBlur = 26;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.fillStyle = PALETTE.goal;
-    ctx.font = 'bold 17px "Segoe UI", sans-serif';
+    ctx.font = 'bold 21px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText('HOOP', x, y - r - 12);
     ctx.fillText('HOOP', x, y - r - 12);
     ctx.restore();
   }
@@ -115,7 +195,7 @@ function drawTrails(ctx, world, view) {
     if (body.trail.length < 2) continue;
     // Two passes: a wide faint ribbon under a bright core, so a fast
     // part's path reads even when the scene is shrunk to a thumbnail.
-    for (const [width, style] of [[7, 'rgba(255,180,60,0.30)'], [3.5, 'rgba(255,220,120,0.95)']]) {
+    for (const [width, style] of [[10, 'rgba(255,180,60,0.30)'], [4.5, 'rgba(255,220,120,0.95)']]) {
       ctx.save();
       ctx.strokeStyle = style;
       ctx.lineWidth = width;
@@ -148,7 +228,7 @@ function drawJoints(ctx, world) {
       const springLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
       const ratio = joint.restLength > 0 ? springLen / joint.restLength : 1;
       ctx.strokeStyle = ratio > 1.6 ? '#e2543e' : ratio > 1.25 ? '#e8a34d' : PALETTE.spring;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 4;
       const dx = pb.x - pa.x, dy = pb.y - pa.y;
       const dist = Math.hypot(dx, dy) || 1;
       const nx = -dy / dist, ny = dx / dist;
@@ -157,7 +237,7 @@ function drawJoints(ctx, world) {
       const coils = 7;
       for (let i = 1; i < coils; i++) {
         const t = i / coils;
-        const offset = (i % 2 === 0 ? -1 : 1) * 7;
+        const offset = (i % 2 === 0 ? -1 : 1) * 9;
         ctx.lineTo(pa.x + dx * t + nx * offset, pa.y + dy * t + ny * offset);
       }
       ctx.lineTo(pb.x, pb.y);
@@ -179,16 +259,11 @@ function drawBody(ctx, body, view) {
   ctx.translate(body.x, body.y);
   ctx.rotate(body.angle);
 
-  // Soft shadow blob under dynamic parts.
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  if (body.kind === 'circle') {
-    ctx.beginPath(); ctx.arc(3, 5, body.r, 0, Math.PI * 2); ctx.fill();
-  } else {
-    ctx.fillRect(-body.w / 2 + 3, -body.h / 2 + 5, body.w, body.h);
-  }
-
+  // The golden crate glows so the goal object is unmissable.
+  if (body.golden) { ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 22; }
   if (body.kind === 'circle') drawCircleBody(ctx, body, material);
   else drawBoxBody(ctx, body, material);
+  ctx.shadowBlur = 0;
 
   // Damage cracks on breakable parts.
   if (body.hp !== Infinity && body.damage > body.hp * 0.25) {
@@ -208,10 +283,10 @@ function drawBody(ctx, body, view) {
     ctx.fillStyle = '#ffd34d';
     ctx.strokeStyle = 'rgba(10,14,20,0.85)';
     ctx.lineWidth = 3;
-    ctx.font = 'bold 15px "Segoe UI", sans-serif';
+    ctx.font = 'bold 19px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeText('★ GOLD', body.x, body.y - body.h / 2 - 10);
-    ctx.fillText('★ GOLD', body.x, body.y - body.h / 2 - 10);
+    ctx.strokeText('★ GOLD', body.x, body.y - body.h / 2 - 12);
+    ctx.fillText('★ GOLD', body.x, body.y - body.h / 2 - 12);
     ctx.restore();
   }
 
@@ -222,14 +297,14 @@ function drawBody(ctx, body, view) {
     const ux = body.vx / speed, uy = body.vy / speed;
     const reach = body.kind === 'circle' ? body.r : Math.max(body.w, body.h) / 2;
     ctx.save();
-    ctx.strokeStyle = 'rgba(244,241,232,0.55)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 3.5;
     ctx.lineCap = 'round';
     for (const off of [-0.45, 0, 0.45]) {
       const px = body.x - uy * reach * off, py = body.y + ux * reach * off;
       ctx.beginPath();
       ctx.moveTo(px - ux * reach * 0.7, py - uy * reach * 0.7);
-      ctx.lineTo(px - ux * (reach + 26), py - uy * (reach + 26));
+      ctx.lineTo(px - ux * (reach + 38), py - uy * (reach + 38));
       ctx.stroke();
     }
     ctx.restore();
@@ -242,7 +317,7 @@ function drawBoxBody(ctx, body, material) {
   ctx.fillStyle = material.fill;
   ctx.fillRect(-hw, -hh, body.w, body.h);
   ctx.strokeStyle = material.edge;
-  ctx.lineWidth = 3.4;
+  ctx.lineWidth = 4.6;
   ctx.strokeRect(-hw, -hh, body.w, body.h);
 
   if (body.tnt) {
@@ -261,8 +336,8 @@ function drawBoxBody(ctx, body, material) {
 
   if (body.material === 'wood' || body.material === 'gold') {
     // Plank grain + cross brace for crates.
-    ctx.strokeStyle = 'rgba(90,55,15,0.45)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(90,55,15,0.6)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(-hw + 3, -hh * 0.35); ctx.lineTo(hw - 3, -hh * 0.35);
     ctx.moveTo(-hw + 3, hh * 0.35); ctx.lineTo(hw - 3, hh * 0.35);
@@ -274,9 +349,9 @@ function drawBoxBody(ctx, body, material) {
       ctx.stroke();
     }
   } else if (body.material === 'steel' || body.material === 'stone') {
-    ctx.fillStyle = 'rgba(20,28,38,0.55)';
-    for (const [rx, ry] of [[-hw + 7, -hh + 7], [hw - 7, -hh + 7], [-hw + 7, hh - 7], [hw - 7, hh - 7]]) {
-      ctx.beginPath(); ctx.arc(rx, ry, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(20,28,38,0.65)';
+    for (const [rx, ry] of [[-hw + 8, -hh + 8], [hw - 8, -hh + 8], [-hw + 8, hh - 8], [hw - 8, hh - 8]]) {
+      ctx.beginPath(); ctx.arc(rx, ry, 3.6, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = 'rgba(255,255,255,0.20)';
     ctx.fillRect(-hw, -hh, body.w, 4);
@@ -299,7 +374,7 @@ function drawCircleBody(ctx, body, material) {
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.beginPath(); ctx.ellipse(-r * 0.32, -r * 0.42, r * 0.22, r * 0.34, -0.4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#c24d84';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 3;
     ctx.beginPath(); ctx.ellipse(0, -2, r * 0.92, r * 1.05, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = '#c24d84';
     ctx.beginPath(); ctx.moveTo(-4, r * 1.02); ctx.lineTo(4, r * 1.02); ctx.lineTo(0, r * 1.22); ctx.closePath(); ctx.fill();
@@ -314,7 +389,7 @@ function drawCircleBody(ctx, body, material) {
     ctx.fillStyle = '#aebfd2';
     ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#5d6d80';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9); ctx.stroke();
@@ -326,7 +401,7 @@ function drawCircleBody(ctx, body, material) {
   ctx.fillStyle = material.fill;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = material.edge;
-  ctx.lineWidth = 3.4;
+  ctx.lineWidth = 4.6;
   ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.45)';
   ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.4, r * 0.24, r * 0.16, -0.5, 0, Math.PI * 2); ctx.fill();
@@ -350,14 +425,17 @@ function drawShockwaves(ctx, world) {
     const fade = Math.max(0, s.life / s.maxLife);
     ctx.save();
     // Hot flash at the centre while the ring is young, then the ring alone.
-    if (fade > 0.55) {
-      ctx.globalAlpha = (fade - 0.55) * 1.1;
+    // The blast is the one effect allowed to outshine everything else.
+    if (fade > 0.45) {
+      ctx.globalAlpha = Math.min(0.95, (fade - 0.45) * 1.6);
       ctx.fillStyle = '#ffb35c';
-      ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(8, s.r * 0.55), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(10, s.r * 0.78), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff6e0';
+      ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(5, s.r * 0.34), 0, Math.PI * 2); ctx.fill();
     }
-    ctx.globalAlpha = fade * 0.85;
+    ctx.globalAlpha = fade * 0.95;
     ctx.strokeStyle = '#ffd9a0';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 9;
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
@@ -368,9 +446,9 @@ function drawGhost(ctx, ghost) {
   // precise placement reads before the click.
   if (ghost.snapped) {
     ctx.save();
-    ctx.fillStyle = 'rgba(255,176,46,0.13)';
-    ctx.strokeStyle = 'rgba(255,176,46,0.45)';
-    ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(20,224,200,0.18)';
+    ctx.strokeStyle = 'rgba(20,224,200,0.7)';
+    ctx.lineWidth = 1.5;
     ctx.fillRect(ghost.x - 11, ghost.y - 11, 22, 22);
     ctx.strokeRect(ghost.x - 11, ghost.y - 11, 22, 22);
     ctx.restore();
@@ -379,9 +457,9 @@ function drawGhost(ctx, ghost) {
   ctx.translate(ghost.x, ghost.y);
   ctx.rotate(ghost.angle || 0);
   ctx.fillStyle = PALETTE.ghost;
-  ctx.strokeStyle = '#ffb02e';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = '#14e0c8';
+  ctx.lineWidth = 4.5;
+  ctx.setLineDash([8, 4]);
   if (ghost.kind === 'circle') {
     ctx.beginPath(); ctx.arc(0, 0, ghost.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   } else {
@@ -394,11 +472,11 @@ function drawGhost(ctx, ghost) {
   const degrees = Math.round((((ghost.angle || 0) * 180) / Math.PI) % 360 + 360) % 360;
   const reach = ghost.kind === 'circle' ? ghost.r : Math.max(ghost.w, ghost.h) / 2;
   ctx.save();
-  ctx.font = 'bold 14px "Segoe UI", sans-serif';
+  ctx.font = 'bold 20px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.strokeStyle = 'rgba(10,14,20,0.85)';
-  ctx.lineWidth = 3;
-  ctx.fillStyle = '#ffb02e';
+  ctx.strokeStyle = 'rgba(10,14,20,0.9)';
+  ctx.lineWidth = 4.5;
+  ctx.fillStyle = '#ffffff';
   const label = `${degrees}°`;
   ctx.strokeText(label, ghost.x, ghost.y - reach - 10);
   ctx.fillText(label, ghost.x, ghost.y - reach - 10);
@@ -426,7 +504,7 @@ function drawDragLine(ctx, body, mouse) {
 
 function drawFloaters(ctx, world) {
   ctx.save();
-  ctx.font = 'bold 21px "Segoe UI", sans-serif';
+  ctx.font = 'bold 24px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   // Only the freshest dozen: a wall of tiny numbers reads as noise.
   for (const f of world.floaters.slice(-12)) {
