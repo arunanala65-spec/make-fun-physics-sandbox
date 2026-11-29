@@ -12,12 +12,14 @@
   #topbar { height:52px; display:flex; align-items:center; gap:14px; padding:0 14px; background:linear-gradient(180deg,#2a3a4d,#1d2733); border-bottom:2px solid var(--line); z-index:5; }
   #logo { font-weight:900; letter-spacing:.06em; font-size:24px; color:var(--accent); text-shadow:0 2px 0 #7a4d00; white-space:nowrap; }
   #logo small { color:var(--ink); font-size:11px; letter-spacing:.18em; display:block; margin-top:-4px; }
-  .stat { background:#141d28; border:1px solid var(--line); border-radius:8px; padding:3px 10px; text-align:center; min-width:86px; }
-  .stat b { display:block; font-size:20px; color:#fff; line-height:1.05; }
-  .stat span { font-size:9.5px; letter-spacing:.14em; color:#9fb4c9; text-transform:uppercase; }
+  .stat { background:#141d28; border:1px solid var(--line); border-radius:8px; padding:3px 8px; text-align:center; min-width:80px; }
+  .stat b { display:block; font-size:21px; color:#fff; line-height:1.05; white-space:nowrap; }
+  .stat span { font-size:9px; letter-spacing:.08em; color:#9fb4c9; text-transform:uppercase; white-space:nowrap; }
   .zoomctl { display:flex; gap:4px; }
   .zoomctl .btn { padding:6px 10px; font-size:15px; line-height:1; }
   .features { font-size:12.5px; color:var(--accent); font-weight:700; margin:0; line-height:1.65; }
+  .save-row { display:flex; gap:6px; margin-top:8px; }
+  .save-row .btn { flex:1; font-size:11.5px; padding:6px 4px; }
   #goalcard { margin-left:auto; background:#141d28; border:1px solid var(--accent); border-radius:8px; padding:4px 12px; max-width:430px; }
   #goalcard b { color:var(--accent); font-size:15px; letter-spacing:.05em; }
   #goalcard p { margin:1px 0 0; font-size:12.5px; color:#d7e3ef; }
@@ -41,9 +43,9 @@
   label.slider { font-size:11px; color:#c9d8e8; display:block; }
   label.slider input { width:100%; accent-color:var(--accent); }
   .chk { display:flex; gap:6px; align-items:center; font-size:12px; cursor:pointer; }
-  #bottombar { height:54px; display:flex; align-items:center; gap:5px; padding:0 10px; background:linear-gradient(0deg,#2a3a4d,#1d2733); border-top:2px solid var(--line); z-index:5; overflow-x:auto; }
-  #bottombar .btn { font-size:12.5px; padding:7px 9px; }
-  #bottombar .primary { font-size:12px; }
+  #bottombar { height:54px; display:flex; align-items:center; gap:3px; padding:0 8px; background:linear-gradient(0deg,#2a3a4d,#1d2733); border-top:2px solid var(--line); z-index:5; overflow-x:auto; }
+  #bottombar .btn { font-size:11.5px; padding:7px 5px; }
+  #bottombar .primary { font-size:11px; padding:7px 5px; }
   .btn { padding:7px 11px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--ink); cursor:pointer; font-size:13.5px; font-weight:700; white-space:nowrap; }
   .btn:hover { border-color:var(--accent); }
   .btn.primary { background:var(--accent2); color:#06231a; border-color:#9be8cd; }
@@ -62,6 +64,7 @@
     <div class="stat"><b id="stat-objects">0</b><span>Objects</span></div>
     <div class="stat"><b id="stat-height">0 m</b><span>Tallest build</span></div>
     <div class="stat"><b id="stat-damage">0%</b><span>Demolition</span></div>
+    <div class="stat"><b id="stat-stars">★ 0/18</b><span>Stars</span></div>
     <div class="zoomctl"><button class="btn" id="zoom-out" title="Zoom out (-)">−</button><button class="btn" id="zoom-reset" title="Reset view">⌂</button><button class="btn" id="zoom-in" title="Zoom in (+)">+</button></div>
     <div id="goalcard"><b id="goal-title">FREE PLAY</b><p id="goal-text">Build anything. Break everything. Pick a challenge below for stars.</p></div>
   </header>
@@ -104,7 +107,11 @@
       <h3>How to play</h3>
       <p style="font-size:12px;color:#c9d8e8;margin:0;line-height:1.5">Click to place parts. <b>R</b> rotates, mouse wheel resizes. Drag with Grab to throw. Rope/Weld: click two parts. <b>Arrows</b> drive wheeled builds. <b>Space</b> pauses, <b>S</b> slow-mo, <b>Ctrl+Z</b> undo. <b>+ / −</b> zoom the camera.</p>
       <h3>Workshop</h3>
-      <p class="features">Rope · Spring · Weld · TNT · Balloon<br>4 challenges · 6 presets · Undo</p>
+      <p class="features">Rope · Spring · Weld · TNT · Balloon<br>6 challenges · 6 presets · Undo</p>
+      <div class="save-row">
+        <button class="btn" id="btn-save">Save build</button>
+        <button class="btn" id="btn-load">Load build</button>
+      </div>
     </aside>
   </div>
   <footer id="bottombar">
@@ -119,6 +126,8 @@
     <button class="btn primary" data-challenge="bridge">★ Bridge the Gap</button>
     <button class="btn primary" data-challenge="launch">★ Launch to the Hoop</button>
     <button class="btn primary" data-challenge="demolition">★ Demolition Derby</button>
+    <button class="btn primary" data-challenge="skyhigh">★ Sky High</button>
+    <button class="btn primary" data-challenge="lifter">★ Heavy Lifter</button>
     <div class="sep"></div>
     <button class="btn" id="btn-pause">Pause</button>
     <button class="btn" id="btn-slow">Slow-mo</button>
