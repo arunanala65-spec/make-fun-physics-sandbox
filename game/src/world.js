@@ -14,7 +14,12 @@ export class World {
   constructor(seed = 1) {
     this.rng = makeRng(seed);
     // Star progression survives clears and resets within a session.
-    this.stars = { topple: 0, bridge: 0, launch: 0, demolition: 0, skyhigh: 0, lifter: 0 };
+    this.stars = { topple: 0, bridge: 0, launch: 0, demolition: 0, skyhigh: 0, lifter: 0, domino: 0, bullseye: 0, chain: 0, splash: 0, total: 0, world: 0, pulley: 0, dive: 0, slider: 0, rescue: 0, sweep: 0, haul: 0 };
+    this.night = false; // night-mode lighting toggle
+    this.waterY = null; // flood water surface height, null = dry
+    // Level editor: place a goal zone, save the build as a puzzle, and
+    // a ball resting inside the zone solves it.
+    this.editor = { active: false, zone: null, zones: [], solved: false, insideSince: null };
     this.reset();
   }
 
@@ -37,6 +42,9 @@ export class World {
     this.goldenCrate = null;
     this.goalBall = null;
     this.hoop = null;
+    this.targetZone = null;
+    this.dominoes = null;
+    this.liftCrate = null;
     this.catapultArm = null;
     this.catapultLoaded = null;
     this.shake = 0;
@@ -69,9 +77,14 @@ export class World {
       angle: angle + (spec.angle || 0),
       material: spec.tnt ? 'wood' : material,
       part: partName,
+      isStatic: !!(spec.fan || spec.magnet || spec.sensor), // fans, magnets and sensors are bolted down
       tnt: !!spec.tnt,
       balloon: !!spec.balloon,
       wheel: !!spec.wheel,
+      fan: !!spec.fan,
+      magnet: !!spec.magnet,
+      gear: !!spec.gear,
+      sensor: !!spec.sensor,
     });
     if (spec.tnt) body.hp = 60; // fragile: hard hits set it off
     this.pushUndo();
@@ -102,6 +115,9 @@ export class World {
     this.goldenCrate = null;
     this.goalBall = null;
     this.hoop = null;
+    this.targetZone = null;
+    this.dominoes = null;
+    this.liftCrate = null;
     this.catapultArm = null;
     this.catapultLoaded = null;
     this.demolition = 0;
@@ -129,7 +145,7 @@ export class World {
       bodies: bodies.map((b) => ({
         kind: b.kind, x: b.x, y: b.y, angle: b.angle, w: b.w, h: b.h, r: b.r,
         material: b.material, part: b.part, isStatic: b.isStatic,
-        tnt: b.tnt, balloon: b.balloon, wheel: b.wheel, golden: b.golden,
+        tnt: b.tnt, balloon: b.balloon, wheel: b.wheel, fan: b.fan, magnet: b.magnet, gear: b.gear, sensor: b.sensor, gearDir: b.gearDir, gearSpeed: b.gearSpeed, golden: b.golden,
         hp: Number.isFinite(b.hp) ? b.hp : null, damage: b.damage,
       })),
       joints: this.joints
@@ -137,7 +153,7 @@ export class World {
         .map((j) => ({
           kind: j.kind, a: index.get(j.a.id), b: index.get(j.b.id),
           localA: j.localA, localB: j.localB,
-          restLength: j.restLength, stiffness: j.stiffness,
+          restLength: j.restLength, stiffness: j.stiffness, pulleyPoint: j.pulleyPoint, axis: j.axis,
         })),
     };
   }
@@ -150,7 +166,7 @@ export class World {
       const body = createBody({
         kind: s.kind, x: s.x, y: s.y, w: s.w, h: s.h, r: s.r, angle: s.angle,
         material: s.material, part: s.part, isStatic: s.isStatic,
-        tnt: s.tnt, balloon: s.balloon, wheel: s.wheel, golden: s.golden,
+        tnt: s.tnt, balloon: s.balloon, wheel: s.wheel, fan: s.fan, magnet: s.magnet, gear: s.gear, sensor: s.sensor, gearDir: s.gearDir, gearSpeed: s.gearSpeed, golden: s.golden,
       });
       body.hp = s.hp === null ? Infinity : s.hp;
       body.damage = s.damage || 0;
@@ -163,7 +179,7 @@ export class World {
       .map((j) => ({
         id: 0, kind: j.kind, a: built[j.a], b: built[j.b],
         localA: j.localA, localB: j.localB,
-        restLength: j.restLength, stiffness: j.stiffness, broken: false,
+        restLength: j.restLength, stiffness: j.stiffness, pulleyPoint: j.pulleyPoint || null, axis: j.axis || null, broken: false,
       }));
     return true;
   }
@@ -201,12 +217,23 @@ export class World {
 
   explode(x, y, radius = 240, power = 26, sourceBody = null) {
     applyExplosion(this.bodies, this.joints, x, y, radius, power);
+    // Chain fuse: any other TNT caught in the blast lights its fuse and
+    // detonates on the next step as a TNT-caused explosion.
+    for (const body of this.bodies) {
+      if (body.tnt && body !== sourceBody && Math.hypot(body.x - x, body.y - y) < radius) body.fuseLit = true;
+    }
     this.burst(x, y, 42, '#ffb02e', 520, 0.9, 350, 6);
     this.burst(x, y, 26, '#ff5d3c', 380, 1.1, 300, 5);
     this.burst(x, y, 18, '#8a939c', 180, 1.6, -60, 7);
     this.shockwaves.push({ x, y, r: 10, maxR: radius, life: 0.45, maxLife: 0.45 });
     this.shake = Math.min(18, this.shake + 12);
     this.demolition = Math.min(100, this.demolition + 6);
+    if (sourceBody && sourceBody.tnt) {
+      // Only TNT-caused explosions count toward Chain Reaction: a blast
+      // tool click (no source body) starts the chain but is not part of it.
+      this.tntExploded = (this.tntExploded || 0) + 1;
+      (this.tntExplosionTimes ||= []).push(this.time);
+    }
     if (sourceBody) this.removeBody(sourceBody);
     return { type: 'explosion', x, y };
   }
@@ -299,6 +326,86 @@ export class World {
     } else if (name === 'lifter') {
       const heavy = this.spawnPart('crate', 640, GROUND_Y - 22, 'wood', 1, 0);
       this.liftCrate = heavy;
+    } else if (name === 'domino') {
+      // A row of standing dominoes with no free ball: the player must
+      // start the chain themselves.
+      this.dominoes = [];
+      for (let i = 0; i < 12; i++) {
+        const d = createBody({ kind: 'box', x: 340 + i * 52, y: GROUND_Y - 42, w: 16, h: 84, material: i % 3 === 0 ? 'ice' : 'wood', part: 'plank' });
+        d.sleeping = true;
+        this.addBody(d);
+        this.dominoes.push(d);
+      }
+    } else if (name === 'bullseye') {
+      this.presetCatapult(300);
+      this.targetZone = { x: 980, w: 200 };
+    } else if (name === 'chain') {
+      this.tntExploded = 0;
+      this.tntExplosionTimes = [];
+      // A fuse line: barrels 230px apart, inside chain-fuse range of
+      // each other but inert until the player lights one end.
+      for (const x of [250, 480, 710, 940]) this.spawnPart('tnt', x, GROUND_Y - 30, 'wood', 1, 0);
+    } else if (name === 'total') {
+      this.presetCastle(460);
+      this.presetTower(980);
+    } else if (name === 'world') {
+      this.presetCatapult(300);
+      const ball = createBody({ kind: 'circle', x: 140, y: GROUND_Y - 24, r: 24, material: 'rubber', part: 'ball' });
+      this.addBody(ball);
+      this.worldBall = ball;
+      this.worldBallSeenLeft = true;
+    } else if (name === 'pulley') {
+      const load = this.spawnPart('crate', 520, GROUND_Y - 24, 'steel', 1, 0);
+      this.pulleyLoad = load;
+      // Guide posts form shafts on both sides so load and counterweight
+      // travel straight instead of swinging like pendulums.
+      for (const gx of [472, 568, 712, 808]) {
+        const post = createBody({ kind: 'box', x: gx, y: GROUND_Y - 150, w: 14, h: 300, isStatic: true, material: 'stone', part: 'plank' });
+        post.sleeping = true;
+        this.bodies.push(post);
+      }
+      this.spawnPart('crate', 760, GROUND_Y - 24, 'wood', 1, 0);
+      this.spawnPart('crate', 760, GROUND_Y - 70, 'wood', 1, 0);
+      this.spawnPart('crate', 760, GROUND_Y - 116, 'wood', 1, 0);
+    } else if (name === 'dive') {
+      this.waterY = GROUND_Y - 70;
+      // A low platform: dropping from here is too slow to count. The
+      // player must build height (or throw hard) to break 600 px/s.
+      const platform = createBody({ kind: 'box', x: 640, y: GROUND_Y - 150, w: 160, h: 20, isStatic: true, material: 'stone', part: 'plank' });
+      platform.sleeping = true;
+      this.bodies.push(platform);
+      const ball = createBody({ kind: 'circle', x: 640, y: GROUND_Y - 184, r: 24, material: 'rubber', part: 'ball' });
+      this.addBody(ball);
+    } else if (name === 'slider') {
+      const rail = createBody({ kind: 'box', x: 640, y: GROUND_Y - 220, w: 700, h: 14, isStatic: true, material: 'steel', part: 'plank' });
+      rail.sleeping = true;
+      this.bodies.push(rail);
+      const crate = this.spawnPart('crate', 340, GROUND_Y - 170, 'wood', 1, 0);
+      this.sliderCrate = crate;
+      this.sliderStartX = crate.x;
+    } else if (name === 'rescue') {
+      this.waterY = GROUND_Y - 70;
+      const crate = this.spawnPart('crate', 640, GROUND_Y - 24, 'steel', 1, 0);
+      this.rescueCrate = crate;
+    } else if (name === 'sweep') {
+      this.sensorTriggers = 0;
+      this.spawnPart('sensor', 640, GROUND_Y - 120, 'steel', 1, 0);
+      this.spawnPart('ball', 640, GROUND_Y - 320, 'rubber', 1, 0);
+    } else if (name === 'haul') {
+      const crate = this.spawnPart('crate', 300, GROUND_Y - 24, 'steel', 1, 0);
+      this.haulCrate = crate;
+      this.haulStartX = crate.x;
+    } else if (name === 'splash') {
+      this.waterY = GROUND_Y - 70;
+      // A STEEL ball on a stone platform: it sinks on its own, so the
+      // player must build it a raft or balloon rig and float it.
+      const platform = createBody({ kind: 'box', x: 640, y: GROUND_Y - 150, w: 120, h: 20, isStatic: true, material: 'stone', part: 'plank' });
+      platform.sleeping = true;
+      this.bodies.push(platform);
+      const ball = createBody({ kind: 'circle', x: 640, y: GROUND_Y - 184, r: 24, material: 'steel', part: 'ball' });
+      this.addBody(ball);
+      this.splashBall = ball;
+      this.splashSince = null;
     }
   }
 
@@ -317,10 +424,148 @@ export class World {
       }
     }
     if (this.challenge === 'demolition' && this.demolition >= 90) return this.completeChallenge();
-    if (this.challenge === 'skyhigh' && this.tallestBuild() >= 10) return this.completeChallenge();
+    if (this.challenge === 'total' && this.demolition >= 100) return this.completeChallenge();
+    if (this.challenge === 'slider' && this.sliderCrate && Math.abs(this.sliderCrate.x - this.sliderStartX) > 200) {
+      const railed = this.joints.some((j) => j.kind === 'slider' && (j.a === this.sliderCrate || j.b === this.sliderCrate));
+      if (railed) return this.completeChallenge();
+    }
+    if (this.challenge === 'rescue' && this.rescueCrate && this.waterY != null && this.rescueCrate.y < this.waterY - 50) return this.completeChallenge();
+    if (this.challenge === 'sweep' && (this.sensorTriggers || 0) >= 3) return this.completeChallenge();
+    if (this.challenge === 'haul' && this.haulCrate && Math.abs(this.haulCrate.x - this.haulStartX) > 200) return this.completeChallenge();
+    if (this.challenge === 'pulley' && this.pulleyLoad && this.pulleyLoad.y < GROUND_Y - 110) {
+      const hoisted = this.joints.some((j) => j.kind === 'pulley' && (j.a === this.pulleyLoad || j.b === this.pulleyLoad));
+      if (hoisted) return this.completeChallenge();
+    }
+    if (this.challenge === 'world') {
+      for (const body of this.bodies) {
+        if (body.part !== 'ball') continue;
+        if (body.x < 220) body.seenLeft = true;
+        if (body.seenLeft && body.x > 1080) return this.completeChallenge();
+      }
+    }
+    if (this.challenge === 'skyhigh') {
+      // The tower must STAND at 10 metres for two full seconds: a stack
+      // that flashes past the line on its way down does not count.
+      if (this.tallestBuild() >= 10) {
+        if (this.skySince == null) this.skySince = this.time;
+        if (this.time - this.skySince >= 2) return this.completeChallenge();
+      } else {
+        this.skySince = null;
+      }
+    }
     if (this.challenge === 'lifter' && this.liftCrate) {
       // Lifted clear of the ground and not just flung by an explosion.
       if (this.liftCrate.y < GROUND_Y - 200 && Math.abs(this.liftCrate.vy) < 450) return this.completeChallenge();
+    }
+    if (this.challenge === 'domino' && this.dominoes) {
+      const fallen = this.dominoes.filter((d) => Math.abs(d.angle) > 0.8).length;
+      if (fallen >= 9) return this.completeChallenge();
+    }
+    if (this.challenge === 'chain' && this.tntExplosionTimes) {
+      // Three TNT explosions inside any two-second window: a real chain,
+      // not three separate clicks.
+      const times = this.tntExplosionTimes;
+      for (let i = 0; i + 2 < times.length; i++) {
+        if (times[i + 2] - times[i] <= 2) return this.completeChallenge();
+      }
+    }
+    if (this.challenge === 'splash' && this.splashBall && this.waterY != null) {
+      // The steel ball must rest at the surface (on a raft or rig the
+      // player built), settled, for a full second. On its platform it
+      // sits far above the waterline, so nothing completes by itself.
+      const ball = this.splashBall;
+      // A ball held by the Grab tool does not count: it must float on
+      // something the player built, not on the cursor.
+      const floating = this.heldBody !== ball && ball.y > this.waterY - 50 && ball.y < this.waterY + 30 && Math.hypot(ball.vx, ball.vy) < 120;
+      if (floating) {
+        if (this.splashSince == null) this.splashSince = this.time;
+        if (this.time - this.splashSince >= 1) return this.completeChallenge();
+      } else {
+        this.splashSince = null;
+      }
+    }
+    if (this.challenge === 'bullseye' && this.targetZone) {
+      for (const body of this.bodies) {
+        if (body.part !== 'ball') continue;
+        const inZone = body.x > this.targetZone.x && body.x < this.targetZone.x + this.targetZone.w;
+        const settled = body.y > GROUND_Y - 70 && Math.hypot(body.vx, body.vy) < 150;
+        if (inZone && settled) return this.completeChallenge();
+      }
+    }
+    return null;
+  }
+
+  /** Level editor: drop a puzzle goal zone at a point (up to three;
+   * the oldest is replaced past that). editor.zone tracks the newest. */
+  setEditorZone(x, y) {
+    const angle = this.editor.zone ? this.editor.zone.angle || 0 : 0;
+    const zone = { x, y, w: 150, h: 100, angle };
+    this.editor.zones.push(zone);
+    if (this.editor.zones.length > 3) this.editor.zones.shift();
+    this.editor.zone = zone;
+    this.editor.solved = false;
+    this.editor.insideSince = null;
+  }
+
+  /** Lock or unlock one part: locked parts become immovable starting
+   * pieces of the puzzle. */
+  setLocked(body, on) {
+    if (on && !body.locked) {
+      body.locked = true;
+      body._invMass = body.invMass;
+      body._invInertia = body.invInertia;
+      body.invMass = 0;
+      body.invInertia = 0;
+      body.isStatic = true;
+      body.sleeping = true;
+    } else if (!on && body.locked) {
+      body.locked = false;
+      body.invMass = body._invMass;
+      body.invInertia = body._invInertia;
+      body.isStatic = false;
+      body.sleeping = false;
+    }
+  }
+
+  /** Lock or unlock every placed part at once. */
+  setAllLocked(on) {
+    for (const body of this.bodies) {
+      if (body.part === 'ground') continue;
+      this.setLocked(body, on);
+    }
+  }
+
+  /** Every editor zone must hold a settled ball for a second: with
+   * three zones placed, three balls must come to rest, one per zone. */
+  checkEditorWin() {
+    const zones = this.editor.zones && this.editor.zones.length ? this.editor.zones : (this.editor.zone ? [this.editor.zone] : []);
+    if (!zones.length || this.editor.solved) return null;
+    let allHeld = true;
+    for (const zone of zones) {
+      let held = false;
+      for (const body of this.bodies) {
+        if (body.part !== 'ball') continue;
+        // Rotate the ball into the zone's frame so tilted zones work.
+        const cos = Math.cos(-(zone.angle || 0)), sin = Math.sin(-(zone.angle || 0));
+        const dx = body.x - zone.x, dy = body.y - zone.y;
+        const localX = dx * cos - dy * sin, localY = dx * sin + dy * cos;
+        if (Math.abs(localX) < zone.w / 2 && Math.abs(localY) < zone.h / 2 && Math.hypot(body.vx, body.vy) < 150) { held = true; break; }
+      }
+      if (held) {
+        if (zone.since == null) zone.since = this.time;
+        if (this.time - zone.since < 1) allHeld = false;
+      } else {
+        zone.since = null;
+        allHeld = false;
+      }
+    }
+    if (allHeld) {
+      this.editor.solved = true;
+      this.score += 1000;
+      const zone = zones[0];
+      this.burst(zone.x, zone.y, 50, '#4fd1a5', 360, 1.5, 500, 5);
+      this.floater(zone.x, zone.y - 60, '+1000 PUZZLE SOLVED', '#4fd1a5');
+      return { type: 'puzzle-solved' };
     }
     return null;
   }
@@ -349,18 +594,62 @@ export class World {
 
   step(dt = STEP) {
     if (this.paused) return [];
+    // Lit TNT fuses detonate first, as TNT-caused explosions.
+    for (const body of [...this.bodies]) {
+      if (body.tnt && body.fuseLit) { body.fuseLit = false; this.explode(body.x, body.y, 240, 26, body); }
+    }
+    // Sensors trigger once per body per second: score and a flash, so
+    // machines can count what passes through them.
+    for (const sensor of this.bodies) {
+      if (!sensor.sensor) continue;
+      for (const body of this.bodies) {
+        if (body === sensor || body.part === 'ground' || body.isStatic) continue;
+        const bodyRadius = body.kind === 'circle' ? body.r : Math.max(body.w, body.h) / 2;
+        if (Math.hypot(body.x - sensor.x, body.y - sensor.y) < sensor.r + bodyRadius + 6) {
+          if (!body.sensorCooldown || this.time - body.sensorCooldown >= 1) {
+            body.sensorCooldown = this.time;
+            sensor.sensorFlash = this.time;
+            this.score += 50;
+            this.sensorTriggers = (this.sensorTriggers || 0) + 1;
+            this.floater(sensor.x, sensor.y - sensor.r - 8, '+50 SENSOR', '#7dffb0');
+            // Sensor output: every gear within 250px reverses — the
+            // sensor is a logic switch for machines, not just a counter.
+            for (const gear of this.bodies) {
+              if (gear.gear && Math.hypot(gear.x - sensor.x, gear.y - sensor.y) < 250) gear.gearDir = -(gear.gearDir || 1);
+            }
+          }
+        }
+      }
+    }
     const scaled = this.slowmo ? dt * 0.3 : dt;
     const sub = scaled / SUBSTEPS;
     const allEvents = [];
+    // Remember which bodies were above the flood line so a fast entry
+    // into the water throws a visible splash.
+    const aboveWater = this.waterY != null
+      ? new Set(this.bodies.filter((b) => b.y + (b.kind === 'circle' ? b.r : b.h / 2) < this.waterY).map((b) => b.id))
+      : null;
     for (let s = 0; s < SUBSTEPS; s++) {
       const events = stepPhysics(this.bodies, this.joints, sub, {
         gravityX: 0,
         gravityY: BASE_GRAVITY * this.gravityScale,
         windX: this.windX,
+        waterY: this.waterY,
+        time: this.time,
         bounds: { left: 6, right: WORLD_W - 6, groundY: GROUND_Y },
       });
       allEvents.push(...events);
       this.time += sub;
+    }
+    if (aboveWater) {
+      for (const body of this.bodies) {
+        if (!aboveWater.has(body.id)) continue;
+        const bottom = body.y + (body.kind === 'circle' ? body.r : body.h / 2);
+        if (bottom >= this.waterY && Math.abs(body.vy) > 180) {
+          this.burst(body.x, this.waterY, 12, '#bfe6ff', 190, 0.6, 420, 4);
+          if (this.challenge === 'dive' && body.part === 'ball' && body.vy > 600) this.completeChallenge();
+        }
+      }
     }
 
     // Impact consequences: score, damage, dust, TNT chain reactions.
@@ -424,6 +713,8 @@ export class World {
 
     const challengeEvent = this.checkChallenge();
     if (challengeEvent) allEvents.push(challengeEvent);
+    const puzzleEvent = this.checkEditorWin();
+    if (puzzleEvent) allEvents.push(puzzleEvent);
     return allEvents;
   }
 }

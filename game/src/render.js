@@ -6,6 +6,7 @@ import { GROUND_Y, MATERIALS, PALETTE, WORLD_H, WORLD_W } from './config.js';
 import { jointAnchors } from './physics.js';
 
 export function drawWorld(ctx, world, view) {
+  view.time = world.time; // drives fan blades and other small animations
   const shakeX = world.shake > 0 ? (Math.random() - 0.5) * world.shake : 0;
   const shakeY = world.shake > 0 ? (Math.random() - 0.5) * world.shake : 0;
   ctx.save();
@@ -15,7 +16,25 @@ export function drawWorld(ctx, world, view) {
   drawGroundShadows(ctx, world);
   drawTrails(ctx, world, view);
   drawJoints(ctx, world);
+  // Motion echoes: ghost copies of a body at earlier angles, so a
+  // frozen frame still reads as movement.
+  if (world.echoes) {
+    for (const echo of world.echoes) {
+      ctx.save();
+      ctx.globalAlpha = echo.alpha;
+      drawBody(ctx, { ...echo.body, angle: echo.body.angle + echo.dAngle }, view);
+      // A streak from the ghost to the real body sells the motion.
+      ctx.strokeStyle = 'rgba(255,240,200,0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(echo.body.x, echo.body.y);
+      ctx.lineTo(echo.body.x + Math.sin(echo.dAngle) * 40, echo.body.y - Math.abs(echo.dAngle) * 30);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
   for (const body of world.bodies) drawBody(ctx, body, view);
+  drawWater(ctx, world);
   drawParticles(ctx, world);
   drawShockwaves(ctx, world);
   if (view.ghost) drawGhost(ctx, view.ghost);
@@ -27,13 +46,41 @@ export function drawWorld(ctx, world, view) {
 
 function drawBackground(ctx, world) {
   // Sunset workshop: indigo zenith melting into orange at the horizon,
-  // so every part pops against the sky even at thumbnail size.
+  // so every part pops against the sky even at thumbnail size. Night
+  // mode swaps in a deep indigo sky, stars and a crescent moon.
   const gradient = ctx.createLinearGradient(0, 0, 0, WORLD_H);
-  gradient.addColorStop(0, PALETTE.skyTop);
-  gradient.addColorStop(0.55, PALETTE.skyMid);
-  gradient.addColorStop(1, PALETTE.skyBottom);
+  if (world.night) {
+    gradient.addColorStop(0, '#0a1030');
+    gradient.addColorStop(0.55, '#1b2450');
+    gradient.addColorStop(1, '#3a2f5e');
+  } else {
+    gradient.addColorStop(0, PALETTE.skyTop);
+    gradient.addColorStop(0.55, PALETTE.skyMid);
+    gradient.addColorStop(1, PALETTE.skyBottom);
+  }
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+  if (world.night) {
+    // Deterministic star field (seeded positions, no Math.random so
+    // screenshots stay reproducible) plus a crescent moon.
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (let i = 0; i < 90; i++) {
+      const sx = (i * 137.5) % WORLD_W;
+      const sy = (i * 89.3) % (GROUND_Y - 180);
+      const sr = 1 + ((i * 7) % 3) * 0.7;
+      ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save();
+    ctx.shadowColor = '#cfe3f5';
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = '#f4f1e8';
+    ctx.beginPath(); ctx.arc(1050, 300, 46, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#141c44';
+    ctx.beginPath(); ctx.arc(1072, 286, 40, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
 
   // Low sun with a halo, top right.
   ctx.save();
@@ -50,7 +97,9 @@ function drawBackground(ctx, world) {
   }
 
   // Striped retro sun: banded poster colours inside the disc, gaps
-  // widening toward the horizon. The one motif that is ours.
+  // widening toward the horizon. The one motif that is ours. (Night
+  // mode already drew its moon above.)
+  if (!world.night) {
   ctx.shadowColor = '#ffd34d';
   ctx.shadowBlur = 28;
   ctx.fillStyle = '#ffe27a';
@@ -67,6 +116,7 @@ function drawBackground(ctx, world) {
     bandY += bandH + 2 + i * 1.8;
   }
   ctx.restore();
+  }
   ctx.restore();
 
   // Chunky clouds.
@@ -149,7 +199,54 @@ function drawGroundShadows(ctx, world) {
 }
 
 function drawGoalZone(ctx, world) {
-  if (world.challenge === 'bridge') {
+  const editorZones = world.editor.zones && world.editor.zones.length ? world.editor.zones : (world.editor.zone ? [world.editor.zone] : []);
+  for (const zone of editorZones) {
+    // The level editor's puzzle goals: get a ball to rest inside one.
+    ctx.save();
+    ctx.translate(zone.x, zone.y);
+    ctx.rotate(zone.angle || 0);
+    ctx.fillStyle = world.editor.solved ? 'rgba(79,209,165,0.35)' : 'rgba(79,209,165,0.16)';
+    ctx.fillRect(-zone.w / 2, -zone.h / 2, zone.w, zone.h);
+    ctx.strokeStyle = '#4fd1a5';
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-zone.w / 2, -zone.h / 2, zone.w, zone.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#4fd1a5';
+    ctx.font = 'bold 22px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText('PUZZLE GOAL', 0, -zone.h / 2 - 10);
+    ctx.fillText('PUZZLE GOAL', 0, -zone.h / 2 - 10);
+    ctx.restore();
+  }
+  if (world.challenge === 'bullseye' && world.targetZone) {
+    const { x, w } = world.targetZone;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,93,93,0.14)';
+    ctx.fillRect(x, GROUND_Y - 90, w, 90);
+    ctx.strokeStyle = '#ff5d5d';
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, GROUND_Y - 90, w, 90);
+    ctx.setLineDash([]);
+    // Bullseye rings on the ground.
+    const cx = x + w / 2;
+    for (const [r, col] of [[52, '#f4f1e8'], [36, '#ff5d5d'], [20, '#f4f1e8'], [9, '#ff5d5d']]) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.ellipse(cx, GROUND_Y - 4, r, r * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#ff5d5d';
+    ctx.font = 'bold 24px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText('TARGET', cx, GROUND_Y - 104);
+    ctx.fillText('TARGET', cx, GROUND_Y - 104);
+    ctx.restore();
+  }
+  if (world.challenge === 'bridge' && !world.editor.active) {
     ctx.save();
     ctx.fillStyle = 'rgba(79,209,165,0.16)';
     ctx.fillRect(1000, GROUND_Y - 170, 270, 80);
@@ -242,14 +339,78 @@ function drawJoints(ctx, world) {
       }
       ctx.lineTo(pb.x, pb.y);
       ctx.stroke();
+    } else if (joint.kind === 'piston') {
+      // Hydraulic ram: fat cylinder barrel from A, bright rod to B.
+      const dx = pb.x - pa.x, dy = pb.y - pa.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const mx = pa.x + dx * 0.55, my = pa.y + dy * 0.55;
+      ctx.strokeStyle = '#5b7a99';
+      ctx.lineWidth = 17;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(mx, my); ctx.stroke();
+      ctx.strokeStyle = '#e8f2fb';
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      ctx.fillStyle = '#2e3d52';
+      ctx.beginPath(); ctx.arc(pa.x, pa.y, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, 7, 0, Math.PI * 2); ctx.fill();
     } else if (joint.kind === 'weld') {
       ctx.fillStyle = PALETTE.weld;
       ctx.beginPath(); ctx.arc(pa.x, pa.y, 6, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#7a4d00';
       ctx.beginPath(); ctx.arc(pa.x, pa.y, 2.5, 0, Math.PI * 2); ctx.fill();
+    } else if (joint.kind === 'pulley') {
+      // Rope over a fixed wheel: two segments meeting at the pulley.
+      const P = joint.pulleyPoint;
+      ctx.strokeStyle = PALETTE.rope;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 4]);
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(P.x, P.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#c9a227';
+      ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+      ctx.beginPath(); ctx.arc(P.x, P.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1d2733';
+      ctx.beginPath(); ctx.arc(P.x, P.y, 3.5, 0, Math.PI * 2); ctx.fill();
+    } else if (joint.kind === 'slider') {
+      // A rail with a sliding sleeve at its middle.
+      ctx.strokeStyle = '#9fb4c7';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+      ctx.fillStyle = '#5b7d99';
+      ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(mx - 11, my - 11, 22, 22);
+      ctx.strokeRect(mx - 11, my - 11, 22, 22);
+    } else if (joint.kind === 'hinge') {
+      // A hinge is a pin in a ring: pinned, but free to rotate.
+      ctx.strokeStyle = '#7fd4c1';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(pa.x, pa.y, 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#1d2733';
+      ctx.beginPath(); ctx.arc(pa.x, pa.y, 3.5, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
+}
+
+/** Flood water: translucent body with a bright animated surface line. */
+function drawWater(ctx, world) {
+  if (world.waterY == null) return;
+  const y = world.waterY;
+  ctx.save();
+  ctx.fillStyle = 'rgba(46,140,220,0.35)';
+  ctx.fillRect(0, y, WORLD_W, GROUND_Y - y + 8);
+  ctx.strokeStyle = 'rgba(180,230,255,0.9)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let x = 0; x <= WORLD_W; x += 16) {
+    const wy = y + Math.sin(x * 0.05 + world.time * 2.2) * 3;
+    if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawBody(ctx, body, view) {
@@ -264,6 +425,74 @@ function drawBody(ctx, body, view) {
   if (body.kind === 'circle') drawCircleBody(ctx, body, material);
   else drawBoxBody(ctx, body, material);
   ctx.shadowBlur = 0;
+
+  // Fans get a spinning blade behind a grill; magnets get the classic
+  // red-and-white horseshoe so their job reads at a glance.
+  if (body.fan) {
+    const r = body.w / 2 - 6;
+    ctx.save();
+    ctx.fillStyle = '#22303f';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate((view.time || 0) * 9);
+    ctx.fillStyle = '#cfe3f5';
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.ellipse(r * 0.55, 0, r * 0.5, r * 0.22, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffd34d';
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (body.sensor) {
+    // A sensor ring: pulses when a part passes through it.
+    const pulse = body.sensorFlash && (view.time || 0) - body.sensorFlash < 0.4;
+    ctx.strokeStyle = pulse ? '#7dffb0' : '#3fae6a';
+    ctx.lineWidth = pulse ? 6 : 3;
+    ctx.beginPath(); ctx.arc(0, 0, body.r - 3, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = pulse ? '#7dffb0' : '#3fae6a';
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (body.magnet) {
+    const w = body.w / 2, h = body.h / 2;
+    ctx.save();
+    ctx.fillStyle = '#e23b2e';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-w, h); ctx.lineTo(-w, -h + 10); ctx.quadraticCurveTo(-w, -h, -w + 10, -h);
+    ctx.lineTo(w - 10, -h); ctx.quadraticCurveTo(w, -h, w, -h + 10); ctx.lineTo(w, h);
+    ctx.lineTo(w - 13, h); ctx.lineTo(w - 13, -h + 13); ctx.lineTo(-w + 13, -h + 13); ctx.lineTo(-w + 13, h);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f4f1e8';
+    ctx.fillRect(-w, h - 11, 13, 11);
+    ctx.fillRect(w - 13, h - 11, 13, 11);
+    ctx.restore();
+  }
+  if (body.gear) {
+    // Toothed drive wheel: eight chunky teeth around a brass rim, so
+    // the spin reads even in a thumbnail.
+    const r = body.r;
+    ctx.save();
+    ctx.fillStyle = '#c9a227';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      ctx.save();
+      ctx.rotate((i / 8) * Math.PI * 2);
+      ctx.fillRect(r - 6, -7, 12, 14);
+      ctx.strokeRect(r - 6, -7, 12, 14);
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r - 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#7a5800';
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
 
   // Damage cracks on breakable parts.
   if (body.hp !== Infinity && body.damage > body.hp * 0.25) {

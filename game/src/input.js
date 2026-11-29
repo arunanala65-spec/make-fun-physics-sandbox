@@ -71,9 +71,26 @@ export class InputController {
     window.addEventListener('pointerup', () => {
       this.mouse.down = false;
       this.dragTarget = null;
+      this.world.heldBody = null;
     });
     this.canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
+      if (this.ui.tool === 'gear') {
+        // The wheel over a gear tunes its spin speed.
+        const gear = bodyAtPoint(this.world.bodies, this.mouse.x, this.mouse.y);
+        if (gear && gear.gear) {
+          gear.gearSpeed = Math.max(2, Math.min(9, (gear.gearSpeed || 5) + (event.deltaY < 0 ? 1 : -1)));
+          return;
+        }
+      }
+      if (this.world.editor.active && this.world.editor.zone) {
+        // In the editor, the wheel resizes the goal zone.
+        const zone = this.world.editor.zone;
+        const scale = event.deltaY < 0 ? 1.12 : 0.89;
+        zone.w = Math.max(60, Math.min(420, zone.w * scale));
+        zone.h = Math.max(40, Math.min(300, zone.h * scale));
+        return;
+      }
       this.ui.nudgeSize(event.deltaY < 0 ? 0.1 : -0.1);
     }, { passive: false });
     this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -81,12 +98,19 @@ export class InputController {
     window.addEventListener('keydown', (event) => {
       const key = event.key.toLowerCase();
       this.keys.add(key);
-      if (key === 'r') { this.ghostAngle += Math.PI / 12; this.sound.click(); }
+      if (key === 'r') {
+        if (this.world.editor.active && this.world.editor.zone) {
+          this.world.editor.zone.angle = (this.world.editor.zone.angle || 0) + Math.PI / 12;
+        } else {
+          this.ghostAngle += Math.PI / 12;
+        }
+        this.sound.click();
+      }
       if (key === ' ') { event.preventDefault(); this.ui.togglePause(); }
       if (key === 's') this.ui.toggleSlowmo();
       if (key === 'f') { if (this.world.fireCatapult()) this.sound.launch(); }
       if (key === 'z' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); this.world.undo(); }
-      const hotkeys = { 1: 'crate', 2: 'plank', 3: 'ball', 4: 'wheel', 5: 'tnt', 6: 'balloon', 7: 'ramp', 8: 'rope', 9: 'spring', 0: 'weld', g: 'grab', b: 'blast', x: 'erase' };
+      const hotkeys = { 1: 'crate', 2: 'plank', 3: 'ball', 4: 'wheel', 5: 'tnt', 6: 'balloon', 7: 'ramp', 8: 'rope', 9: 'spring', 0: 'weld', q: 'fan', e: 'magnet', t: 'gear', y: 'sensor', p: 'piston', h: 'hinge', u: 'pulley', l: 'slider', g: 'grab', b: 'blast', x: 'erase' };
       if (hotkeys[key]) this.ui.setTool(hotkeys[key]);
       this.updateMotors();
     });
@@ -109,7 +133,31 @@ export class InputController {
     const tool = this.ui.tool;
     const world = this.world;
 
+    if (world.editor.active) {
+      if (this.ui.lockMode) {
+        // Lock mode: a click toggles one part's lock instead.
+        const body = bodyAtPoint(world.bodies, point.x, point.y);
+        if (body && body.part !== 'ground') world.setLocked(body, !body.locked);
+        this.sound.snap();
+        return;
+      }
+      // In the level editor, a click places the puzzle goal zone.
+      world.setEditorZone(point.x, point.y);
+      this.sound.snap();
+      return;
+    }
+
     if (PARTS[tool]) {
+      // Clicking an existing gear with the gear tool reverses its spin
+      // instead of stacking another gear on top of it.
+      if (tool === 'gear') {
+        const existing = bodyAtPoint(world.bodies, point.x, point.y);
+        if (existing && existing.gear) {
+          existing.gearDir = -(existing.gearDir || 1);
+          this.sound.snap();
+          return;
+        }
+      }
       const place = this.snapped(point);
       const body = world.spawnPart(tool, place.x, place.y, this.ui.material, this.ui.sizeScale(), this.ghostAngle);
       if (body) this.sound.place();
@@ -120,13 +168,14 @@ export class InputController {
       const body = bodyAtPoint(world.bodies, point.x, point.y);
       if (body) {
         this.dragTarget = body;
+        world.heldBody = body;
         this.dragOffset = { x: body.x - point.x, y: body.y - point.y };
         body.sleeping = false;
       }
       return;
     }
 
-    if (tool === 'rope' || tool === 'spring' || tool === 'weld') {
+    if (tool === 'rope' || tool === 'spring' || tool === 'weld' || tool === 'piston' || tool === 'hinge' || tool === 'pulley' || tool === 'slider') {
       const body = bodyAtPoint(world.bodies, point.x, point.y);
       if (!body) { this.linkFrom = null; return; }
       if (!this.linkFrom) {

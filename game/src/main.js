@@ -83,11 +83,16 @@ function handleEvents(events) {
     } else if (event.type === 'challenge-complete') {
       ui.showBanner('CHALLENGE COMPLETE ★★★', 'Goal reached — bonus banked. Keep building, or pick another challenge!');
       if (!shotName) sound.success();
+    } else if (event.type === 'puzzle-solved') {
+      ui.showBanner('PUZZLE SOLVED!', 'Your level works — save it and challenge a friend!');
+      if (!shotName) sound.success();
     }
   }
 }
 
 function currentView() {
+  world.night = ui.nightEnabled();
+  world.waterY = ui.waterEnabled() ? 654 : null; // GROUND_Y - 70
   const view = {
     mouse: input.mouse,
     ghost: null,

@@ -35,6 +35,8 @@ export class GameUI {
   sizeScale() { return Number(this.el('size').value); }
   snapEnabled() { return this.el('snap').checked; }
   trailsEnabled() { return this.el('trails').checked; }
+  nightEnabled() { return this.el('night').checked; }
+  waterEnabled() { return this.el('water').checked; }
 
   nudgeSize(delta) {
     const slider = this.el('size');
@@ -85,6 +87,64 @@ export class GameUI {
       this.setGoalCard('FREE PLAY', 'Build anything. Break everything. Pick a challenge for stars.');
       this.sound.click();
     });
+    this.el('btn-challenges').addEventListener('click', () => { this.openChallengePanel(); this.sound.click(); });
+    this.el('btn-editor').addEventListener('click', () => { this.setEditorMode(!this.world.editor.active); this.sound.click(); });
+    this.el('btn-save-puzzle').addEventListener('click', () => {
+      const data = { build: this.world.serializeBuild(), zone: this.world.editor.zone, zones: this.world.editor.zones };
+      localStorage.setItem('tumbleworks-puzzle', JSON.stringify(data));
+      this.sound.snap();
+    });
+    this.el('btn-copy-code').addEventListener('click', () => {
+      // A puzzle travels as a shareable code: build + goal zones, base64
+      // with numbers rounded and default fields dropped so the code
+      // stays short enough to paste into a chat message.
+      const data = { build: this.world.serializeBuild(), zone: this.world.editor.zone, zones: this.world.editor.zones };
+      const rounded = JSON.stringify(data, (k, v) => {
+        if (v === null || v === false) return undefined;
+        return typeof v === 'number' ? Math.round(v * 10) / 10 : v;
+      });
+      const code = btoa(unescape(encodeURIComponent(rounded)));
+      if (navigator.clipboard) navigator.clipboard.writeText(code);
+      this.sound.snap();
+    });
+    this.el('btn-lock').addEventListener('click', () => {
+      this.partsLocked = !this.partsLocked;
+      this.world.setAllLocked(this.partsLocked);
+      this.el('btn-lock').textContent = this.partsLocked ? 'Unlock parts' : 'Lock starting parts';
+      this.sound.snap();
+    });
+    this.el('btn-lock-mode').addEventListener('click', () => {
+      this.lockMode = !this.lockMode;
+      this.el('btn-lock-mode').textContent = this.lockMode ? 'Lock mode ON — click parts' : 'Lock mode: click parts';
+      this.sound.snap();
+    });
+    this.el('btn-load-code').addEventListener('click', () => {
+      const code = window.prompt('Paste a puzzle code:');
+      if (!code) return;
+      try {
+        const data = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
+        if (data && this.world.loadBuild(data.build)) {
+          this.world.editor.zones = data.zones || (data.zone ? [data.zone] : []);
+          this.world.editor.zone = this.world.editor.zones[this.world.editor.zones.length - 1] || null;
+          this.world.editor.solved = false;
+          this.setEditorMode(true);
+          this.sound.snap();
+        }
+      } catch { /* not a valid puzzle code */ }
+    });
+    this.el('btn-load-puzzle').addEventListener('click', () => {
+      try {
+        const data = JSON.parse(localStorage.getItem('tumbleworks-puzzle') || 'null');
+        if (data && this.world.loadBuild(data.build)) {
+          this.world.editor.zones = data.zones || (data.zone ? [data.zone] : []);
+          this.world.editor.zone = this.world.editor.zones[this.world.editor.zones.length - 1] || null;
+          this.world.editor.solved = false;
+          this.setEditorMode(true);
+          this.sound.snap();
+        }
+      } catch { /* no saved puzzle yet */ }
+    });
+    this.el('challenge-close').addEventListener('click', () => { this.closeChallengePanel(); this.sound.click(); });
     this.el('btn-save').addEventListener('click', () => {
       try {
         localStorage.setItem('tumbleworks-build', JSON.stringify(this.world.serializeBuild()));
@@ -107,6 +167,7 @@ export class GameUI {
 
   startChallenge(name) {
     this.world.startChallenge(name);
+    if (name === 'splash') this.el('water').checked = true; // Splashdown needs the flood
     const challenge = CHALLENGES[name];
     this.setGoalCard(challenge.title, challenge.text);
     this.hideBanner();
@@ -142,25 +203,88 @@ export class GameUI {
   }
 
   refreshStats() {
+    // The editor chip doubles as a numeric readout for the newest zone.
+    if (this.world.editor.active) {
+      const z = this.world.editor.zone;
+      const count = this.world.editor.zones ? this.world.editor.zones.length : 0;
+      this.el('editor-chip').textContent = z
+        ? `LEVEL EDITOR — zone ${count}/3 · ${Math.round(z.w)}×${Math.round(z.h)} px · ${Math.round(((z.angle || 0) * 180) / Math.PI)}° · wheel resizes, R rotates`
+        : 'LEVEL EDITOR — click places a goal zone (up to 3), wheel resizes, R rotates';
+    }
     this.el('stat-score').textContent = String(Math.round(this.world.score));
     const dynamic = this.world.bodies.filter((b) => !b.isStatic).length;
     this.el('stat-objects').textContent = String(dynamic);
     this.el('stat-height').textContent = `${this.world.tallestBuild().toFixed(1)} m`;
     this.el('stat-damage').textContent = `${Math.round(this.world.demolition)}%`;
     const totalStars = Object.values(this.world.stars).reduce((sum, n) => sum + n, 0);
-    this.el('stat-stars').textContent = `★ ${totalStars}/18`;
+    this.el('stat-stars').textContent = `★ ${totalStars}/54`;
     this.syncChallengeStars();
   }
 
   /** Challenge buttons carry the star progression: earned stars fill in,
    * the rest stay hollow, so the goal loop is visible at a glance. */
+  totalStars() {
+    return Object.values(this.world.stars).reduce((sum, n) => sum + n, 0);
+  }
+
   syncChallengeStars() {
-    const labels = { topple: 'Topple Tower', bridge: 'Bridge Gap', launch: 'Launch Hoop', demolition: 'Demolition', skyhigh: 'Sky High', lifter: 'Heavy Lift' };
+    const labels = { topple: 'Topple', bridge: 'Bridge', launch: 'Launch', demolition: 'Demo', skyhigh: 'Sky High', lifter: 'Lift', domino: 'Domino', bullseye: 'Bullseye', chain: 'Chain', splash: 'Splash', total: 'Total', world: 'World', pulley: 'Pulley', dive: 'Dive', slider: 'Slider', rescue: 'Rescue', sweep: 'Sweep', haul: 'Haul' };
+    const total = this.totalStars();
     for (const button of document.querySelectorAll('[data-challenge]')) {
       const key = button.dataset.challenge;
       const earned = this.world.stars[key] || 0;
-      const text = `${labels[key]} ${'★'.repeat(earned)}${'☆'.repeat(3 - earned)}`;
+      const locked = total < (CHALLENGES[key].unlock || 0);
+      const text = locked ? `🔒 ${labels[key]}` : `${labels[key]} ${'★'.repeat(earned)}${'☆'.repeat(3 - earned)}`;
       if (button.textContent !== text) button.textContent = text;
+      button.disabled = locked;
+      button.title = locked ? `Earn ${CHALLENGES[key].unlock} stars to unlock` : CHALLENGES[key].title;
     }
+    if (this.panelOpen) this.renderChallengePanel();
+  }
+
+  /** Challenge select overlay: every challenge as a card with its stars
+   * and lock state, so the progression ladder is visible at a glance. */
+  setEditorMode(on) {
+    this.world.editor.active = on;
+    this.el('editor-chip').hidden = !on;
+    this.el('btn-editor').textContent = on ? 'Exit editor' : 'Level editor';
+  }
+
+  openChallengePanel() {
+    this.panelOpen = true;
+    this.el('challenge-panel').hidden = false;
+    document.getElementById('canvaswrap').classList.add('panel-open');
+    this.renderChallengePanel();
+  }
+
+  closeChallengePanel() {
+    this.panelOpen = false;
+    this.el('challenge-panel').hidden = true;
+    document.getElementById('canvaswrap').classList.remove('panel-open');
+  }
+
+  renderChallengePanel() {
+    const total = this.totalStars();
+    const grid = this.el('challenge-grid');
+    grid.innerHTML = '';
+    for (const [key, challenge] of Object.entries(CHALLENGES)) {
+      const earned = this.world.stars[key] || 0;
+      const locked = total < (challenge.unlock || 0);
+      const card = document.createElement('button');
+      card.className = 'challenge-card' + (locked ? ' locked' : '');
+      card.disabled = locked;
+      card.innerHTML = `<b>${locked ? '🔒 ' : ''}${challenge.title}</b><span>${'★'.repeat(earned)}${'☆'.repeat(3 - earned)}</span><small>${locked ? `Unlock at ${challenge.unlock} stars` : challenge.text}</small>`;
+      if (!locked) card.addEventListener('click', () => { this.closeChallengePanel(); this.startChallenge(key); });
+      grid.appendChild(card);
+    }
+    this.el('challenge-total').textContent = `★ ${total}/54 stars`;
+    // Progress toward the next unlock, so the locks read as a ladder
+    // to climb rather than missing content.
+    const locked = Object.values(CHALLENGES).filter((c) => total < (c.unlock || 0)).sort((a, b) => a.unlock - b.unlock);
+    const next = locked[0];
+    this.el('unlock-bar').style.width = `${Math.min(100, (total / 24) * 100)}%`;
+    this.el('unlock-next').textContent = next
+      ? `Next unlock: ${next.title} at ${next.unlock}★ (${next.unlock - total} to go)`
+      : 'All challenges unlocked!';
   }
 }

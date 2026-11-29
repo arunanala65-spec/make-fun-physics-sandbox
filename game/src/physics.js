@@ -43,6 +43,12 @@ export function createBody(opts) {
     tnt: !!opts.tnt,
     balloon: !!opts.balloon,
     wheel: !!opts.wheel,
+    fan: !!opts.fan,
+    magnet: !!opts.magnet,
+    gear: !!opts.gear,
+    sensor: !!opts.sensor,
+    gearDir: opts.gearDir || 1, // gear spin direction, flipped by clicking it
+    gearSpeed: opts.gearSpeed || 5, // gear spin rate, tuned with the wheel
     golden: !!opts.golden,
     motor: 0, // wheel drive torque, set by input
     hp: material.breakable ? 950 : Infinity,
@@ -270,8 +276,23 @@ export function createJoint(kind, a, b, opts = {}) {
     a, b,
     localA: toLocal(a, anchorA.x, anchorA.y),
     localB: toLocal(b, anchorB.x, anchorB.y),
-    restLength: opts.restLength ?? Math.hypot(dx, dy),
-    stiffness: opts.stiffness ?? 0.35,
+    // A pulley runs over a fixed point above the midpoint: the total
+    // rope length over the wheel stays constant, so one side's fall
+    // lifts the other.
+    pulleyPoint: kind === 'pulley'
+      ? (opts.pulleyPoint || { x: (anchorA.x + anchorB.x) / 2, y: Math.min(anchorA.y, anchorB.y) - 120 })
+      : null,
+    // A slider (prismatic joint) lets its anchors glide along one
+    // fixed axis and blocks every other relative motion.
+    axis: kind === 'slider'
+      ? (opts.axis || (() => { const d = Math.hypot(dx, dy); return d < 1 ? { x: 1, y: 0 } : { x: dx / d, y: dy / d }; })())
+      : null,
+    restLength: opts.restLength ?? (kind === 'pulley'
+      ? Math.hypot(anchorA.x - ((opts.pulleyPoint || { x: (anchorA.x + anchorB.x) / 2 }).x), anchorA.y - ((opts.pulleyPoint || { y: Math.min(anchorA.y, anchorB.y) - 120 }).y))
+        + Math.hypot(anchorB.x - ((opts.pulleyPoint || { x: (anchorA.x + anchorB.x) / 2 }).x), anchorB.y - ((opts.pulleyPoint || { y: Math.min(anchorA.y, anchorB.y) - 120 }).y))
+      : Math.hypot(dx, dy)),
+    stiffness: opts.stiffness ?? (kind === 'piston' ? 1.4 : 0.35),
+    phase: (nextId % 7) * 0.9, // pistons pump out of sync with each other
     broken: false,
   };
 }
@@ -291,28 +312,71 @@ export function jointAnchors(joint) {
   return { pa: toWorld(joint.a, joint.localA), pb: toWorld(joint.b, joint.localB) };
 }
 
-function solveJoint(joint, dt) {
+function solveJoint(joint, dt, time = 0) {
   if (joint.broken) return;
   const { pa, pb } = jointAnchors(joint);
   const dx = pb.x - pa.x, dy = pb.y - pa.y;
   const dist = Math.hypot(dx, dy) || 0.0001;
   const nx = dx / dist, ny = dy / dist;
 
-  if (joint.kind === 'spring') {
+  if (joint.kind === 'spring' || joint.kind === 'piston') {
     // Hooke force along the axis, plus damping from relative velocity.
+    // A piston is a spring whose rest length breathes in and out, so it
+    // pumps like a hydraulic ram.
+    const rest = joint.kind === 'piston'
+      ? joint.restLength + Math.sin(time * 2.4 + (joint.phase || 0)) * 34
+      : joint.restLength;
     const va = pointVelocity(joint.a, pa.x, pa.y), vb = pointVelocity(joint.b, pb.x, pb.y);
     const relVel = (vb.x - va.x) * nx + (vb.y - va.y) * ny;
-    const force = joint.stiffness * 900 * (dist - joint.restLength) + 6 * relVel;
+    const force = joint.stiffness * 900 * (dist - rest) + 6 * relVel;
     const ix = nx * force * dt, iy = ny * force * dt;
     applyImpulse(joint.a, ix, iy, pa.x, pa.y);
     applyImpulse(joint.b, -ix, -iy, pb.x, pb.y);
     return;
   }
 
+  if (joint.kind === 'pulley') {
+    const P = joint.pulleyPoint;
+    const da = Math.hypot(pa.x - P.x, pa.y - P.y) || 0.0001;
+    const db = Math.hypot(pb.x - P.x, pb.y - P.y) || 0.0001;
+    const nax = (pa.x - P.x) / da, nay = (pa.y - P.y) / da;
+    const nbx = (pb.x - P.x) / db, nby = (pb.y - P.y) / db;
+    const va = pointVelocity(joint.a, pa.x, pa.y), vb = pointVelocity(joint.b, pb.x, pb.y);
+    const relVel = va.x * nax + va.y * nay + vb.x * nbx + vb.y * nby;
+    const error = da + db - joint.restLength;
+    const invMassSum = joint.a.invMass + joint.b.invMass;
+    if (invMassSum === 0) return;
+    // Adaptive stiffness: firm when stretched far (heavy hoists),
+    // gentle near rest length so free pulleys still swing naturally.
+    const bias = Math.abs(error) > 20 ? 0.35 : 0.2;
+    const lambda = -(relVel + (bias / dt) * error) / invMassSum;
+    applyImpulse(joint.a, lambda * nax, lambda * nay, pa.x, pa.y);
+    applyImpulse(joint.b, lambda * nbx, lambda * nby, pb.x, pb.y);
+    return;
+  }
+
+  if (joint.kind === 'slider') {
+    const axis = joint.axis;
+    const va = pointVelocity(joint.a, pa.x, pa.y), vb = pointVelocity(joint.b, pb.x, pb.y);
+    const relX = vb.x - va.x, relY = vb.y - va.y;
+    const along = relX * axis.x + relY * axis.y;
+    const perpX = relX - along * axis.x, perpY = relY - along * axis.y;
+    const invMassSum = joint.a.invMass + joint.b.invMass;
+    if (invMassSum === 0) return;
+    const offX = (pb.x - pa.x) - ((pb.x - pa.x) * axis.x + (pb.y - pa.y) * axis.y) * axis.x;
+    const offY = (pb.y - pa.y) - ((pb.x - pa.x) * axis.x + (pb.y - pa.y) * axis.y) * axis.y;
+    const ix = -(perpX + (0.2 / dt) * offX) / invMassSum;
+    const iy = -(perpY + (0.2 / dt) * offY) / invMassSum;
+    applyImpulse(joint.a, -ix, -iy, pa.x, pa.y);
+    applyImpulse(joint.b, ix, iy, pb.x, pb.y);
+    return;
+  }
+
   if (joint.kind === 'rope' && dist <= joint.restLength) return; // slack rope does nothing
 
-  // Distance constraint (rope when taut) / point constraint (weld).
-  const error = joint.kind === 'weld' ? dist : dist - joint.restLength;
+  // Distance constraint (rope when taut) / point constraint (weld and
+  // hinge; a hinge skips the weld's second axis so it can rotate).
+  const error = (joint.kind === 'weld' || joint.kind === 'hinge') ? dist : dist - joint.restLength;
   const va = pointVelocity(joint.a, pa.x, pa.y), vb = pointVelocity(joint.b, pb.x, pb.y);
   const relVel = (vb.x - va.x) * nx + (vb.y - va.y) * ny;
   const raX = pa.x - joint.a.x, raY = pa.y - joint.a.y;
@@ -344,11 +408,39 @@ function solveJoint(joint, dt) {
 
 /** Positional joint fix-up: pull stretched ropes (and welds) back to length. */
 function positionalJointCorrection(joint) {
-  if (joint.broken || joint.kind === 'spring') return;
+  if (joint.broken || joint.kind === 'spring' || joint.kind === 'piston') return;
+  if (joint.kind === 'pulley') {
+    const { pa, pb } = jointAnchors(joint);
+    const P = joint.pulleyPoint;
+    const da = Math.hypot(pa.x - P.x, pa.y - P.y) || 0.0001;
+    const db = Math.hypot(pb.x - P.x, pb.y - P.y) || 0.0001;
+    const error = da + db - joint.restLength;
+    const totalInv = joint.a.invMass + joint.b.invMass;
+    if (totalInv === 0) return;
+    const correction = (error * 0.6) / totalInv;
+    if (!joint.a.isStatic) { joint.a.x -= ((pa.x - P.x) / da) * correction * joint.a.invMass; joint.a.y -= ((pa.y - P.y) / da) * correction * joint.a.invMass; }
+    if (!joint.b.isStatic) { joint.b.x -= ((pb.x - P.x) / db) * correction * joint.b.invMass; joint.b.y -= ((pb.y - P.y) / db) * correction * joint.b.invMass; }
+    return;
+  }
+  if (joint.kind === 'slider') {
+    // Only the perpendicular offset is corrected; travel along the
+    // axis is free.
+    const { pa, pb } = jointAnchors(joint);
+    const axis = joint.axis;
+    const along = (pb.x - pa.x) * axis.x + (pb.y - pa.y) * axis.y;
+    const offX = (pb.x - pa.x) - along * axis.x;
+    const offY = (pb.y - pa.y) - along * axis.y;
+    const totalInv = joint.a.invMass + joint.b.invMass;
+    if (totalInv === 0) return;
+    const cx = (offX * 0.6) / totalInv, cy = (offY * 0.6) / totalInv;
+    if (!joint.a.isStatic) { joint.a.x += cx * joint.a.invMass; joint.a.y += cy * joint.a.invMass; }
+    if (!joint.b.isStatic) { joint.b.x -= cx * joint.b.invMass; joint.b.y -= cy * joint.b.invMass; }
+    return;
+  }
   const { pa, pb } = jointAnchors(joint);
   const dx = pb.x - pa.x, dy = pb.y - pa.y;
   const dist = Math.hypot(dx, dy) || 0.0001;
-  const target = joint.kind === 'weld' ? 0 : joint.restLength;
+  const target = (joint.kind === 'weld' || joint.kind === 'hinge') ? 0 : joint.restLength;
   const error = dist - target;
   if (joint.kind === 'rope' && error <= 0) return;
   const totalInv = joint.a.invMass + joint.b.invMass;
@@ -384,6 +476,29 @@ export function stepPhysics(bodies, joints, dt, env) {
       body.vx *= 1 - 0.6 * dt;
       body.vy *= 1 - 1.6 * dt;
     }
+    if (env.waterY != null) {
+      // Flood water: buoyancy by material density (wood and ice float,
+      // steel and gold sink slowly) plus heavy drag while submerged.
+      const radius = body.kind === 'circle' ? body.r : body.h / 2;
+      const submerged = (body.y + radius - env.waterY) / (2 * radius);
+      if (submerged > 0) {
+        const frac = Math.min(1, submerged);
+        const density = (MATERIALS[body.material] || MATERIALS.wood).density;
+        body.vy -= env.gravityY * (0.0022 / density) * frac * dt;
+        const drag = Math.min(0.85, 2.6 * dt * frac);
+        body.vx *= 1 - drag;
+        body.vy *= 1 - drag;
+        body.av *= 1 - drag * 0.7;
+        if (body.sleeping) wake(body);
+      }
+    }
+    if (body.gear) {
+      // A gear is a motorised toothed wheel: it spins at a steady rate
+      // (direction flippable) and friction carries whatever touches
+      // its teeth along.
+      body.av = (body.gearSpeed || 5) * (body.gearDir || 1);
+      body.sleepCounter = 0;
+    }
     if (body.wheel && body.motor !== 0) {
       // Arcade drive: spin the wheel at a steady rate and push it forward.
       // (A pure torque increment loses to the friction solver, which cancels
@@ -402,7 +517,7 @@ export function stepPhysics(bodies, joints, dt, env) {
   }
 
   for (let iter = 0; iter < SOLVER_ITERATIONS; iter++) {
-    for (const joint of joints) solveJoint(joint, dt);
+    for (const joint of joints) solveJoint(joint, dt, env.time || 0);
     const contacts = detectCollisions(bodies);
     for (const contact of contacts) {
       // Wake a sleeping body when something awake touches it with any real
@@ -442,6 +557,36 @@ export function stepPhysics(bodies, joints, dt, env) {
       if (body.sleepCounter > SLEEP_FRAMES) { body.sleeping = true; body.vx = 0; body.vy = 0; body.av = 0; }
     } else {
       body.sleepCounter = 0;
+    }
+  }
+
+  // Fans and magnets: bolted parts that push or pull nearby bodies, so
+  // players can build conveyors, wind tunnels and magnetic cranes.
+  for (const source of bodies) {
+    if (!source.fan && !source.magnet) continue;
+    for (const body of bodies) {
+      if (body.isStatic || body === source) continue;
+      const dx = body.x - source.x, dy = body.y - source.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (source.fan) {
+        const range = 300;
+        if (dist > range) continue;
+        const fx = Math.cos(source.angle), fy = Math.sin(source.angle);
+        const ahead = (dx * fx + dy * fy) / dist;
+        if (ahead < 0.25) continue; // only blows forward
+        const accel = 4600 * (1 - dist / range) * ahead; // strong enough to beat ground friction
+        body.vx += fx * accel * dt;
+        body.vy += fy * accel * dt;
+        if (body.sleeping && accel > 60) wake(body);
+      } else if (source.magnet) {
+        const range = 280;
+        if (dist > range) continue;
+        if (body.material !== 'steel' && !body.golden) continue;
+        const accel = 1500 * (1 - dist / range) + 250;
+        body.vx -= (dx / dist) * accel * dt;
+        body.vy -= (dy / dist) * accel * dt;
+        if (body.sleeping) wake(body);
+      }
     }
   }
   return events;
