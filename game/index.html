@@ -81,7 +81,7 @@
     <div class="stat"><b id="stat-objects">0</b><span>Objects</span></div>
     <div class="stat"><b id="stat-height">0 m</b><span>Tallest build</span></div>
     <div class="stat"><b id="stat-damage">0%</b><span>Demolition</span></div>
-    <div class="stat"><b id="stat-stars">★ 0/54</b><span>Stars</span></div>
+    <div class="stat"><b id="stat-stars">★ 0/66</b><span>Stars</span></div>
     <div class="zoomctl"><button class="btn" id="zoom-out" title="Zoom out (-)">−</button><button class="btn" id="zoom-reset" title="Reset view">⌂</button><button class="btn" id="zoom-in" title="Zoom in (+)">+</button></div>
     <div id="goalcard"><b id="goal-title">FREE PLAY</b><p id="goal-text">Build anything. Break everything. Pick a challenge below for stars.</p></div>
   </header>
@@ -98,6 +98,10 @@
       <button class="tool" data-tool="fan"><span class="sw" style="background:#7fd4ff;border-radius:50%"></span>Fan<span class="key">Q</span></button>
       <button class="tool" data-tool="magnet"><span class="sw" style="background:#e23b2e"></span>Magnet<span class="key">E</span></button>
       <button class="tool" data-tool="gear"><span class="sw" style="background:#c9a227"></span>Gear<span class="key">T</span></button>
+      <button class="tool" data-tool="portal"><span class="sw" style="background:#ff9f43"></span>Portal<span class="key">O</span></button>
+      <button class="tool" data-tool="trampoline"><span class="sw" style="background:#e23b2e"></span>Trampoline<span class="key">N</span></button>
+      <button class="tool" data-tool="rocket"><span class="sw" style="background:#f4f1e8"></span>Rocket<span class="key">K</span></button>
+      <button class="tool" data-tool="well"><span class="sw" style="background:#b388ff"></span>Gravity Well<span class="key">J</span></button>
       <button class="tool" data-tool="sensor"><span class="sw" style="background:#3fae6a"></span>Sensor<span class="key">Y</span></button>
       <h3>Connect</h3>
       <button class="tool" data-tool="rope"><span class="sw" style="background:repeating-linear-gradient(45deg,#d8c690 0 3px,#8a7a4d 3px 6px)"></span>Rope<span class="key">8</span></button>
@@ -117,7 +121,7 @@
       <div id="editor-chip" hidden>LEVEL EDITOR — click places the goal zone, wheel resizes, R rotates</div>
       <div id="banner"><b id="banner-title">CHALLENGE COMPLETE</b><p id="banner-text"></p></div>
       <div id="challenge-panel" hidden>
-        <div class="panel-head"><b>CHALLENGE SELECT</b><span id="challenge-total">★ 0/54 stars</span><button class="btn" id="challenge-close">✕</button></div>
+        <div class="panel-head"><b>CHALLENGE SELECT</b><span id="challenge-total">★ 0/66 stars</span><button class="btn" id="challenge-close">✕</button></div>
         <div id="unlock-progress"><div id="unlock-bar"></div><span id="unlock-next"></span></div>
         <div id="challenge-grid"></div>
       </div>
@@ -140,7 +144,7 @@
       <h3>How to play</h3>
       <p style="font-size:12px;color:#c9d8e8;margin:0;line-height:1.5">Click to place parts. <b>R</b> rotates, mouse wheel resizes. Drag with Grab to throw. Rope/Weld: click two parts. <b>Arrows</b> drive wheeled builds. <b>Space</b> pauses, <b>S</b> slow-mo, <b>Ctrl+Z</b> undo. <b>+ / −</b> zoom the camera.</p>
       <h3>Workshop</h3>
-      <p class="features">Rope · Spring · Weld · Piston · Hinge · TNT · Balloon · Fan · Magnet · Gear<br>18 challenges · 6 presets · Level editor · Undo</p>
+      <p class="features">Rope · Spring · Weld · Piston · Hinge · TNT · Balloon · Fan · Magnet · Gear<br>22 challenges · 6 presets · Level editor · Undo</p>
       <div class="save-row">
         <button class="btn" id="btn-save">Save build</button>
         <button class="btn" id="btn-load">Load build</button>
@@ -172,6 +176,7 @@
     <button class="btn" data-preset="catapult">Catapult</button>
     <button class="btn" data-preset="car">Car</button>
     <button class="btn" data-preset="dominoes">Dominoes</button>
+    <button class="btn" data-preset="machine">Machine</button>
     <div class="sep"></div>
     <button class="btn primary" data-challenge="topple">★ Topple the Tower</button>
     <button class="btn primary" data-challenge="bridge">★ Bridge the Gap</button>
@@ -191,6 +196,10 @@
     <button class="btn primary" data-challenge="rescue">★ Flood Rescue</button>
     <button class="btn primary" data-challenge="sweep">★ Sensor Sweep</button>
     <button class="btn primary" data-challenge="haul">★ Heavy Haul</button>
+    <button class="btn primary" data-challenge="portalhop">★ Portal Hop</button>
+    <button class="btn primary" data-challenge="bounce">★ Bounce House</button>
+    <button class="btn primary" data-challenge="rocketride">★ Rocket Ride</button>
+    <button class="btn primary" data-challenge="horizon">★ Event Horizon</button>
     <div class="sep"></div>
     <button class="btn" id="btn-pause">Pause</button>
     <button class="btn" id="btn-slow">Slow-mo</button>
