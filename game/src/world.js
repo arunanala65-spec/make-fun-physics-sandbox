@@ -8,13 +8,13 @@
 import { BASE_GRAVITY, CHALLENGES, GROUND_Y, MAX_BODIES, PARTS, STEP, SUBSTEPS, WORLD_W } from './config.js';
 import { applyExplosion, createBody, createJoint, resetBodyIds, stepPhysics } from './physics.js';
 import { makeRng, rngRange } from './rng.js';
-import { buildBridge, buildCar, buildCastle, buildCatapult, buildDominoes, buildTower } from './presets.js';
+import { buildBridge, buildCar, buildCastle, buildCatapult, buildDominoes, buildMachine, buildTower } from './presets.js';
 
 export class World {
   constructor(seed = 1) {
     this.rng = makeRng(seed);
     // Star progression survives clears and resets within a session.
-    this.stars = { topple: 0, bridge: 0, launch: 0, demolition: 0, skyhigh: 0, lifter: 0, domino: 0, bullseye: 0, chain: 0, splash: 0, total: 0, world: 0, pulley: 0, dive: 0, slider: 0, rescue: 0, sweep: 0, haul: 0 };
+    this.stars = { topple: 0, bridge: 0, launch: 0, demolition: 0, skyhigh: 0, lifter: 0, domino: 0, bullseye: 0, chain: 0, splash: 0, total: 0, world: 0, pulley: 0, dive: 0, slider: 0, rescue: 0, sweep: 0, haul: 0, portalhop: 0, bounce: 0, rocketride: 0, horizon: 0 };
     this.night = false; // night-mode lighting toggle
     this.waterY = null; // flood water surface height, null = dry
     // Level editor: place a goal zone, save the build as a puzzle, and
@@ -77,7 +77,7 @@ export class World {
       angle: angle + (spec.angle || 0),
       material: spec.tnt ? 'wood' : material,
       part: partName,
-      isStatic: !!(spec.fan || spec.magnet || spec.sensor), // fans, magnets and sensors are bolted down
+      isStatic: !!(spec.fan || spec.magnet || spec.sensor || spec.portal || spec.trampoline || spec.well), // bolted-down parts
       tnt: !!spec.tnt,
       balloon: !!spec.balloon,
       wheel: !!spec.wheel,
@@ -85,8 +85,18 @@ export class World {
       magnet: !!spec.magnet,
       gear: !!spec.gear,
       sensor: !!spec.sensor,
+      portal: !!spec.portal,
+      trampoline: !!spec.trampoline,
+      rocket: !!spec.rocket,
+      well: !!spec.well,
     });
     if (spec.tnt) body.hp = 60; // fragile: hard hits set it off
+    if (spec.portal) {
+      // Portals link in pairs: 1st+2nd placed form pair 0, 3rd+4th pair 1...
+      const placed = this.bodies.filter((b) => b.portal).length;
+      body.portalPair = Math.floor(placed / 2);
+      body.portalSide = placed % 2;
+    }
     this.pushUndo();
     return this.addBody(body);
   }
@@ -145,7 +155,7 @@ export class World {
       bodies: bodies.map((b) => ({
         kind: b.kind, x: b.x, y: b.y, angle: b.angle, w: b.w, h: b.h, r: b.r,
         material: b.material, part: b.part, isStatic: b.isStatic,
-        tnt: b.tnt, balloon: b.balloon, wheel: b.wheel, fan: b.fan, magnet: b.magnet, gear: b.gear, sensor: b.sensor, gearDir: b.gearDir, gearSpeed: b.gearSpeed, golden: b.golden,
+        tnt: b.tnt, balloon: b.balloon, wheel: b.wheel, fan: b.fan, magnet: b.magnet, gear: b.gear, sensor: b.sensor, portal: b.portal, trampoline: b.trampoline, rocket: b.rocket, well: b.well, portalPair: b.portalPair, portalSide: b.portalSide, gearDir: b.gearDir, gearSpeed: b.gearSpeed, golden: b.golden,
         hp: Number.isFinite(b.hp) ? b.hp : null, damage: b.damage,
       })),
       joints: this.joints
@@ -166,7 +176,7 @@ export class World {
       const body = createBody({
         kind: s.kind, x: s.x, y: s.y, w: s.w, h: s.h, r: s.r, angle: s.angle,
         material: s.material, part: s.part, isStatic: s.isStatic,
-        tnt: s.tnt, balloon: s.balloon, wheel: s.wheel, fan: s.fan, magnet: s.magnet, gear: s.gear, sensor: s.sensor, gearDir: s.gearDir, gearSpeed: s.gearSpeed, golden: s.golden,
+        tnt: s.tnt, balloon: s.balloon, wheel: s.wheel, fan: s.fan, magnet: s.magnet, gear: s.gear, sensor: s.sensor, portal: s.portal, trampoline: s.trampoline, rocket: s.rocket, well: s.well, portalPair: s.portalPair, portalSide: s.portalSide, gearDir: s.gearDir, gearSpeed: s.gearSpeed, golden: s.golden,
       });
       body.hp = s.hp === null ? Infinity : s.hp;
       body.damage = s.damage || 0;
@@ -284,6 +294,10 @@ export class World {
     return buildDominoes(this, cx);
   }
 
+  presetMachine() {
+    return buildMachine(this);
+  }
+
   runPreset(name) {
     if (name === 'tower') this.presetTower();
     else if (name === 'castle') this.presetCastle();
@@ -291,6 +305,7 @@ export class World {
     else if (name === 'catapult') this.presetCatapult();
     else if (name === 'car') this.presetCar();
     else if (name === 'dominoes') this.presetDominoes();
+    else if (name === 'machine') this.presetMachine();
   }
 
   // ---------- challenges ----------
@@ -391,6 +406,24 @@ export class World {
       this.sensorTriggers = 0;
       this.spawnPart('sensor', 640, GROUND_Y - 120, 'steel', 1, 0);
       this.spawnPart('ball', 640, GROUND_Y - 320, 'rubber', 1, 0);
+    } else if (name === 'portalhop') {
+      this.portalTrips = 0;
+      this.spawnPart('portal', 400, GROUND_Y - 120, 'steel', 1, 0);
+      this.spawnPart('portal', 900, GROUND_Y - 320, 'steel', 1, 0);
+      this.spawnPart('ball', 400, GROUND_Y - 340, 'rubber', 1, 0);
+    } else if (name === 'rocketride') {
+      const crate = this.spawnPart('crate', 300, GROUND_Y - 24, 'wood', 1, 0);
+      this.rideCrate = crate;
+      this.rideStartX = crate.x;
+      this.spawnPart('rocket', 300, GROUND_Y - 70, 'steel', 1, 0);
+    } else if (name === 'horizon') {
+      this.spawnPart('well', 640, GROUND_Y - 200, 'steel', 1, 0);
+      for (let i = 0; i < 5; i++) this.spawnPart(i % 2 ? 'ball' : 'crate', 380 + i * 130, GROUND_Y - 30, 'wood', 1, 0);
+    } else if (name === 'bounce') {
+      this.bouncePeak = Infinity;
+      this.bounceBall = null;
+      this.spawnPart('trampoline', 640, GROUND_Y - 24, 'steel', 1, 0);
+      this.spawnPart('ball', 640, GROUND_Y - 420, 'rubber', 1, 0);
     } else if (name === 'haul') {
       const crate = this.spawnPart('crate', 300, GROUND_Y - 24, 'steel', 1, 0);
       this.haulCrate = crate;
@@ -432,6 +465,19 @@ export class World {
     if (this.challenge === 'rescue' && this.rescueCrate && this.waterY != null && this.rescueCrate.y < this.waterY - 50) return this.completeChallenge();
     if (this.challenge === 'sweep' && (this.sensorTriggers || 0) >= 3) return this.completeChallenge();
     if (this.challenge === 'haul' && this.haulCrate && Math.abs(this.haulCrate.x - this.haulStartX) > 200) return this.completeChallenge();
+    if (this.challenge === 'portalhop' && (this.portalTrips || 0) >= 1) return this.completeChallenge();
+    if (this.challenge === 'bounce' && this.bounceBall) {
+      this.bouncePeak = Math.min(this.bouncePeak ?? Infinity, this.bounceBall.y);
+      if (this.bouncePeak < GROUND_Y - 380) return this.completeChallenge();
+    }
+    if (this.challenge === 'rocketride' && this.rideCrate && Math.abs(this.rideCrate.x - this.rideStartX) > 300) return this.completeChallenge();
+    if (this.challenge === 'horizon') {
+      const well = this.bodies.find((b) => b.well);
+      if (well) {
+        const fed = this.bodies.filter((b) => !b.isStatic && b.part !== 'ground' && Math.hypot(b.x - well.x, b.y - well.y) < 140).length;
+        if (fed >= 5) return this.completeChallenge();
+      }
+    }
     if (this.challenge === 'pulley' && this.pulleyLoad && this.pulleyLoad.y < GROUND_Y - 110) {
       const hoisted = this.joints.some((j) => j.kind === 'pulley' && (j.a === this.pulleyLoad || j.b === this.pulleyLoad));
       if (hoisted) return this.completeChallenge();
@@ -618,6 +664,45 @@ export class World {
               if (gear.gear && Math.hypot(gear.x - sensor.x, gear.y - sensor.y) < 250) gear.gearDir = -(gear.gearDir || 1);
             }
           }
+        }
+      }
+    }
+    // Portals teleport bodies to their pair partner, velocity intact.
+    const portals = this.bodies.filter((b) => b.portal);
+    if (portals.length >= 2) {
+      for (const body of this.bodies) {
+        if (body.portal || body.part === 'ground' || body.isStatic) continue;
+        if (body.portalCooldown && this.time - body.portalCooldown < 0.6) continue;
+        for (const portal of portals) {
+          if (Math.hypot(body.x - portal.x, body.y - portal.y) < portal.r * 0.85) {
+            const partner = portals.find((p) => p !== portal && p.portalPair === portal.portalPair);
+            if (!partner) continue;
+            const bodyRadius = body.kind === 'circle' ? body.r : Math.max(body.w, body.h) / 2;
+            const speed = Math.hypot(body.vx, body.vy) || 1;
+            const dirx = body.vx / speed, diry = body.vy / speed;
+            body.x = partner.x + dirx * (partner.r + bodyRadius + 6);
+            body.y = partner.y + diry * (partner.r + bodyRadius + 6);
+            body.portalCooldown = this.time;
+            this.portalTrips = (this.portalTrips || 0) + 1;
+            this.burst(partner.x, partner.y, 18, partner.portalSide ? '#54a0ff' : '#ff9f43', 260, 0.7, 0, 4);
+            break;
+          }
+        }
+      }
+    }
+    // Trampolines throw falling bodies back up, harder than they landed.
+    for (const pad of this.bodies) {
+      if (!pad.trampoline) continue;
+      for (const body of this.bodies) {
+        if (body === pad || body.part === 'ground' || body.isStatic) continue;
+        const bodyBottom = body.y + (body.kind === 'circle' ? body.r : body.h / 2);
+        const padTop = pad.y - pad.h / 2;
+        if (body.vy > 100 && Math.abs(body.x - pad.x) < pad.w / 2 && bodyBottom >= padTop - 44 && bodyBottom <= padTop + 26) {
+          body.vy = -(body.vy * 1.05 + 280);
+          body.y = padTop - (body.kind === 'circle' ? body.r : body.h / 2) - 2;
+          body.sleeping = false;
+          if (body.part === 'ball') this.bounceBall = body;
+          this.burst(body.x, padTop, 10, '#ff6b6b', 180, 0.5, 300, 3);
         }
       }
     }

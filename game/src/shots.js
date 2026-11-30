@@ -22,35 +22,20 @@ export function stageShot(name, world, ui) {
 
 /** Cover: a castle mid-collapse from a TNT blast, car charging its ramp, tower standing by. */
 function stageCover(world, ui) {
-  const tnt = world.presetCastle(820);
-  // The cover car runs on visible coil-spring suspension: an engineered
-  // machine mid-jump, not just loose parts.
-  const car = world.presetCar(200);
-  for (const wheel of car.wheels) {
-    world.joints.push(createJoint('spring', car.chassis, wheel, { anchorA: { x: wheel.x, y: car.chassis.y + 15 }, anchorB: { x: wheel.x, y: wheel.y } }));
-  }
-  world.presetTower(1080);
-  // A second barrel inside the castle so the first blast sets off a
-  // chain reaction: a part combination a player can read at a glance.
-  world.spawnPart('tnt', 700, GROUND_Y - 30, 'wood', 1, 0);
-  run(world, 0.9); // car charges its ramp while the castle settles
-  // Balloon lifting a crate on a rope, spawned late so it is still in
-  // frame when the shutter freezes.
-  const balloon = world.spawnPart('balloon', 350, 320, 'wood', 1, 0);
-  const lifted = world.spawnPart('crate', 350, 430, 'wood', 1, 0);
-  world.connect('rope', balloon, lifted, { x: balloon.x, y: balloon.y + 30 }, { x: lifted.x, y: lifted.y - 22 });
-  world.explode(tnt.x, tnt.y, 250, 26, tnt);
-  world.burst(tnt.x, tnt.y, 56, '#ffb35c', 460, 0.9, 300, 8);
-  // Extra part dropped into the blast so the sky itself is in motion.
-  world.spawnPart('ball', 980, 230, 'rubber', 1, 0);
-  run(world, 0.3); // freeze as the chain reaction fires: two flashes, debris everywhere
+  // The cover is the Machine preset caught mid-run: one readable
+  // story across the frame — ball rolls down the ramp, bounces off
+  // the trampoline, rides past the gear conveyor, dives through the
+  // orange portal and comes flying out of the blue one toward the
+  // TNT, while a rocket crate climbs overhead.
+  world.presetMachine();
+  run(world, 2.4); // ball just bounced off the trampoline, whole chain still ahead of it
   world.score = 2840;
   world.demolition = 37;
   world.stars.topple = 3;
   world.stars.bridge = 1;
   ui.setTool('crate');
-  ui.setGoalCard('FREE PLAY', 'Castle + car + ramp: one blast away from chaos. Build anything, break everything. Stars earned: 4 of 54.');
-  return { freeze: true, camera: { zoom: 1.45, cx: 700, cy: 530 } };
+  ui.setGoalCard('THE MACHINE', 'One click builds the whole chain: ramp, trampoline, conveyor, portal, TNT. Press Machine and watch it run! Stars earned: 4 of 66.');
+  return { freeze: true, camera: { zoom: 1.1, cx: 660, cy: 470 } };
 }
 
 /** Build: a rope bridge under construction, ghost plank ready to place. */
@@ -119,6 +104,14 @@ function stageBuild(world, ui) {
   const sliderCrate = world.spawnPart('crate', 720, GROUND_Y - 290, 'wood', 1, 0);
   world.connect('slider', sliderRail, sliderCrate, { x: 800, y: GROUND_Y - 340 }, { x: 720, y: GROUND_Y - 313 });
   sliderCrate.vx = 160;
+  // A portal pair flanks the gorge and a trampoline waits on the far
+  // cliff: three ways across, all in one frame.
+  world.spawnPart('portal', 250, GROUND_Y - 300, 'steel', 1, 0);
+  world.spawnPart('portal', 1180, GROUND_Y - 300, 'steel', 1, 0);
+  world.spawnPart('trampoline', 1180, GROUND_Y - 24, 'steel', 1, 0);
+  // A gravity well hangs over the gorge, tugging the slider crate
+  // upward as it glides — a fourth way across.
+  world.spawnPart('well', 800, GROUND_Y - 430, 'steel', 1.2, 0);
   world.score = 640;
   world.demolition = 8;
   world.stars.topple = 3;
@@ -126,7 +119,7 @@ function stageBuild(world, ui) {
   // just been placed on the far cliff, ready to save as a puzzle.
   ui.setEditorMode(true);
   world.setEditorZone(1135, GROUND_Y - 130);
-  ui.setGoalCard('LEVEL EDITOR', 'Editing your bridge puzzle: place the goal zone, save it, share the code — then roll the ball in! Stars: 3 of 54.');
+  ui.setGoalCard('LEVEL EDITOR', 'Editing your bridge puzzle: place the goal zone, save it, share the code — then roll the ball in! Stars: 3 of 66.');
   ui.setTool('plank');
   ui.setMaterial('wood');
   return { freeze: true, ghostAt: { x: 1040, y: GROUND_Y - 250 }, mouseAt: { x: 1040, y: GROUND_Y - 250 }, camera: { zoom: 1.5, cx: 790, cy: 600 } };
@@ -178,9 +171,17 @@ function stageLaunch(world, ui) {
   // A big floor fan beside the catapult shoves the spare TNT barrel
   // along the ground: a part whose whole job is moving other parts.
   world.spawnPart('fan', 430, GROUND_Y - 48, 'steel', 1.7, 0);
-  // A sensor ring hangs on the ball's arc: the shot passes through it
-  // and the +50 floater is still fresh at the freeze.
-  world.spawnPart('sensor', 679, 373, 'steel', 1, 0);
+  // A sensor ring early on the arc scores the pass; further along, an
+  // orange portal swallows the ball and the blue portal spits it out
+  // beside the hoop — the whole shot in one impossible arc.
+  world.spawnPart('sensor', 524, 402, 'steel', 1, 0);
+  world.spawnPart('portal', 679, 373, 'steel', 1.2, 0);
+  world.spawnPart('portal', 800, 300, 'steel', 1.2, 0);
+  // A rocket crate launches from beside the fan, flame lit, climbing
+  // out of frame — a second way to fly in the same shot.
+  const rocketCrate = world.spawnPart('crate', 480, GROUND_Y - 90, 'wood', 1, 0);
+  const rocket = world.spawnPart('rocket', 480, GROUND_Y - 140, 'steel', 1, -0.6);
+  world.connect('weld', rocketCrate, rocket, { x: rocketCrate.x, y: rocketCrate.y - 22 }, { x: rocket.x, y: rocket.y + 13 });
   run(world, 0.6);
   world.fireCatapult();
   run(world, 0.8); // ball high on its arc, closing on the hoop

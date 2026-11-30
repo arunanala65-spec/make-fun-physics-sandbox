@@ -53,6 +53,10 @@ export const PARTS = {
   magnet:  { kind: 'box',    w: 52,  h: 38,  label: 'Magnet', magnet: true },
   gear:    { kind: 'circle', r: 30,          label: 'Gear', gear: true },
   sensor:  { kind: 'circle', r: 34,          label: 'Sensor', sensor: true },
+  portal:  { kind: 'circle', r: 38,          label: 'Portal', portal: true },
+  trampoline: { kind: 'box', w: 130, h: 16,  label: 'Trampoline', trampoline: true },
+  rocket:  { kind: 'box', w: 64, h: 26,      label: 'Rocket', rocket: true },
+  well:    { kind: 'circle', r: 30,          label: 'Gravity Well', well: true },
 };
 
 export const CHALLENGES = {
@@ -163,5 +167,29 @@ export const CHALLENGES = {
     text: 'Move the steel crate 200 px sideways by any machine you can build: conveyor, car, crane or brute force.',
     bonus: 1500,
     unlock: 42,
+  },
+  portalhop: {
+    title: 'PORTAL HOP',
+    text: 'Drop the ball into the orange portal and catch it flying out of the blue one. Portals keep your speed!',
+    bonus: 1500,
+    unlock: 45,
+  },
+  bounce: {
+    title: 'BOUNCE HOUSE',
+    text: 'Bounce the ball off the trampoline so high it nearly leaves the workshop. Drop it from a tower you build!',
+    bonus: 1500,
+    unlock: 48,
+  },
+  rocketride: {
+    title: 'ROCKET RIDE',
+    text: 'Weld the rocket to the crate and let it fly 300 px. Rockets never switch off — steer with more rockets!',
+    bonus: 1500,
+    unlock: 51,
+  },
+  horizon: {
+    title: 'EVENT HORIZON',
+    text: 'Feed the gravity well: pull 5 loose parts into its swirl. It attracts everything, even wood and ice!',
+    bonus: 1500,
+    unlock: 54,
   },
 };

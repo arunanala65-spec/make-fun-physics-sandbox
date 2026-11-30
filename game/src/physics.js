@@ -47,6 +47,12 @@ export function createBody(opts) {
     magnet: !!opts.magnet,
     gear: !!opts.gear,
     sensor: !!opts.sensor,
+    portal: !!opts.portal,
+    trampoline: !!opts.trampoline,
+    rocket: !!opts.rocket,
+    well: !!opts.well,
+    portalPair: opts.portalPair,
+    portalSide: opts.portalSide,
     gearDir: opts.gearDir || 1, // gear spin direction, flipped by clicking it
     gearSpeed: opts.gearSpeed || 5, // gear spin rate, tuned with the wheel
     golden: !!opts.golden,
@@ -195,6 +201,8 @@ function detectCollisions(bodies) {
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
       if (a.isStatic && b.isStatic) continue;
+      if (a.portal || b.portal) continue; // portals are gates, not solids
+      if (a.sensor || b.sensor) continue; // sensor rings are passed through
       // Cheap broad-phase: bounding circles.
       const ra = a.kind === 'circle' ? a.r : Math.hypot(a.w, a.h) / 2;
       const rb = b.kind === 'circle' ? b.r : Math.hypot(b.w, b.h) / 2;
@@ -560,10 +568,21 @@ export function stepPhysics(bodies, joints, dt, env) {
     }
   }
 
-  // Fans and magnets: bolted parts that push or pull nearby bodies, so
-  // players can build conveyors, wind tunnels and magnetic cranes.
+  // Rockets: thrusters that push themselves (and whatever they are
+  // welded to) along their facing direction, all the time.
+  for (const body of bodies) {
+    if (!body.rocket || body.isStatic) continue;
+    const thrust = 3000;
+    body.vx += Math.cos(body.angle) * thrust * dt;
+    body.vy += Math.sin(body.angle) * thrust * dt;
+    if (body.sleeping) wake(body);
+  }
+
+  // Fans, magnets and gravity wells: bolted parts that push or pull
+  // nearby bodies, so players can build conveyors, wind tunnels,
+  // magnetic cranes and orbital machines.
   for (const source of bodies) {
-    if (!source.fan && !source.magnet) continue;
+    if (!source.fan && !source.magnet && !source.well) continue;
     for (const body of bodies) {
       if (body.isStatic || body === source) continue;
       const dx = body.x - source.x, dy = body.y - source.y;
@@ -585,6 +604,17 @@ export function stepPhysics(bodies, joints, dt, env) {
         const accel = 1500 * (1 - dist / range) + 250;
         body.vx -= (dx / dist) * accel * dt;
         body.vy -= (dy / dist) * accel * dt;
+        if (body.sleeping) wake(body);
+      } else if (source.well) {
+        const range = 380;
+        if (dist > range) continue;
+        // Pulls every material, stronger the closer a body gets, with
+        // a sideways swirl so loose parts orbit instead of just falling in.
+        const accel = 2000 * (1 - dist / range) + 500;
+        body.vx -= (dx / dist) * accel * dt;
+        body.vy -= (dy / dist) * accel * dt;
+        body.vx += (-dy / dist) * accel * 0.35 * dt;
+        body.vy += (dx / dist) * accel * 0.35 * dt;
         if (body.sleeping) wake(body);
       }
     }

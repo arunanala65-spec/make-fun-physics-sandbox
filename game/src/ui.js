@@ -217,7 +217,7 @@ export class GameUI {
     this.el('stat-height').textContent = `${this.world.tallestBuild().toFixed(1)} m`;
     this.el('stat-damage').textContent = `${Math.round(this.world.demolition)}%`;
     const totalStars = Object.values(this.world.stars).reduce((sum, n) => sum + n, 0);
-    this.el('stat-stars').textContent = `★ ${totalStars}/54`;
+    this.el('stat-stars').textContent = `★ ${totalStars}/66`;
     this.syncChallengeStars();
   }
 
@@ -228,7 +228,7 @@ export class GameUI {
   }
 
   syncChallengeStars() {
-    const labels = { topple: 'Topple', bridge: 'Bridge', launch: 'Launch', demolition: 'Demo', skyhigh: 'Sky High', lifter: 'Lift', domino: 'Domino', bullseye: 'Bullseye', chain: 'Chain', splash: 'Splash', total: 'Total', world: 'World', pulley: 'Pulley', dive: 'Dive', slider: 'Slider', rescue: 'Rescue', sweep: 'Sweep', haul: 'Haul' };
+    const labels = { topple: 'Topple', bridge: 'Bridge', launch: 'Launch', demolition: 'Demo', skyhigh: 'Sky High', lifter: 'Lift', domino: 'Domino', bullseye: 'Bullseye', chain: 'Chain', splash: 'Splash', total: 'Total', world: 'World', pulley: 'Pulley', dive: 'Dive', slider: 'Slider', rescue: 'Rescue', sweep: 'Sweep', haul: 'Haul', portalhop: 'Portal', bounce: 'Bounce', rocketride: 'Rocket', horizon: 'Horizon' };
     const total = this.totalStars();
     for (const button of document.querySelectorAll('[data-challenge]')) {
       const key = button.dataset.challenge;
@@ -277,7 +277,7 @@ export class GameUI {
       if (!locked) card.addEventListener('click', () => { this.closeChallengePanel(); this.startChallenge(key); });
       grid.appendChild(card);
     }
-    this.el('challenge-total').textContent = `★ ${total}/54 stars`;
+    this.el('challenge-total').textContent = `★ ${total}/66 stars`;
     // Progress toward the next unlock, so the locks read as a ladder
     // to climb rather than missing content.
     const locked = Object.values(CHALLENGES).filter((c) => total < (c.unlock || 0)).sort((a, b) => a.unlock - b.unlock);

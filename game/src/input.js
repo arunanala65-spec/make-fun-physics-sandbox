@@ -110,7 +110,7 @@ export class InputController {
       if (key === 's') this.ui.toggleSlowmo();
       if (key === 'f') { if (this.world.fireCatapult()) this.sound.launch(); }
       if (key === 'z' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); this.world.undo(); }
-      const hotkeys = { 1: 'crate', 2: 'plank', 3: 'ball', 4: 'wheel', 5: 'tnt', 6: 'balloon', 7: 'ramp', 8: 'rope', 9: 'spring', 0: 'weld', q: 'fan', e: 'magnet', t: 'gear', y: 'sensor', p: 'piston', h: 'hinge', u: 'pulley', l: 'slider', g: 'grab', b: 'blast', x: 'erase' };
+      const hotkeys = { 1: 'crate', 2: 'plank', 3: 'ball', 4: 'wheel', 5: 'tnt', 6: 'balloon', 7: 'ramp', 8: 'rope', 9: 'spring', 0: 'weld', q: 'fan', e: 'magnet', t: 'gear', y: 'sensor', o: 'portal', n: 'trampoline', k: 'rocket', j: 'well', p: 'piston', h: 'hinge', u: 'pulley', l: 'slider', g: 'grab', b: 'blast', x: 'erase' };
       if (hotkeys[key]) this.ui.setTool(hotkeys[key]);
       this.updateMotors();
     });

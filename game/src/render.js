@@ -42,6 +42,12 @@ export function drawWorld(ctx, world, view) {
   if (view.dragTarget) drawDragLine(ctx, view.dragTarget, view.mouse);
   drawFloaters(ctx, world);
   ctx.restore();
+  // A soft vignette frames the workshop and keeps the eye on the action.
+  const vignette = ctx.createRadialGradient(WORLD_W / 2, WORLD_H / 2, WORLD_H * 0.42, WORLD_W / 2, WORLD_H / 2, WORLD_W * 0.72);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(6,4,18,0.34)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 }
 
 function drawBackground(ctx, world) {
@@ -129,6 +135,27 @@ function drawBackground(ctx, world) {
     ctx.fill();
   }
 
+  // Jagged mountain range with snow caps, the farthest layer.
+  ctx.fillStyle = world.night ? 'rgba(20,26,64,0.9)' : 'rgba(88,64,140,0.55)';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  const peaks = [[0, 0], [120, 210], [230, 90], [360, 260], [470, 120], [600, 240], [720, 80], [850, 230], [970, 110], [1090, 250], [1200, 130], [1280, 200]];
+  for (const [px, ph] of peaks) ctx.lineTo(px, GROUND_Y - ph);
+  ctx.lineTo(WORLD_W, GROUND_Y);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(244,241,232,0.85)';
+  for (const [px, ph] of peaks) {
+    if (ph < 150) continue;
+    ctx.beginPath();
+    ctx.moveTo(px - 16, GROUND_Y - ph + 26);
+    ctx.lineTo(px, GROUND_Y - ph);
+    ctx.lineTo(px + 16, GROUND_Y - ph + 26);
+    ctx.lineTo(px + 6, GROUND_Y - ph + 18);
+    ctx.lineTo(px, GROUND_Y - ph + 26);
+    ctx.lineTo(px - 6, GROUND_Y - ph + 18);
+    ctx.closePath(); ctx.fill();
+  }
+
   // Distant hill silhouettes, two depths.
   ctx.fillStyle = 'rgba(43,42,107,0.35)';
   ctx.beginPath();
@@ -170,6 +197,23 @@ function drawBackground(ctx, world) {
   ctx.fillRect(0, GROUND_Y, WORLD_W, 7);
   ctx.fillStyle = 'rgba(0,0,0,0.18)';
   for (let x = 10; x < WORLD_W; x += 90) ctx.fillRect(x, GROUND_Y + 22, 46, 5);
+  // Grass tufts and pebbles along the ground line, seeded positions.
+  ctx.strokeStyle = world.night ? 'rgba(90,160,110,0.7)' : 'rgba(46,120,60,0.9)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 46; i++) {
+    const gx = (i * 97.3) % WORLD_W;
+    const gh = 7 + ((i * 13) % 7);
+    ctx.beginPath();
+    ctx.moveTo(gx, GROUND_Y + 2); ctx.lineTo(gx - 3, GROUND_Y - gh);
+    ctx.moveTo(gx + 4, GROUND_Y + 2); ctx.lineTo(gx + 5, GROUND_Y - gh - 3);
+    ctx.moveTo(gx + 8, GROUND_Y + 2); ctx.lineTo(gx + 12, GROUND_Y - gh);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(120,110,95,0.8)';
+  for (let i = 0; i < 26; i++) {
+    const px = (i * 173.7) % WORLD_W;
+    ctx.beginPath(); ctx.ellipse(px, GROUND_Y + 4, 5 + (i % 3) * 2, 3, 0, 0, Math.PI * 2); ctx.fill();
+  }
 
   if (world.windX !== 0) {
     ctx.fillStyle = 'rgba(244,241,232,0.7)';
@@ -456,6 +500,92 @@ function drawBody(ctx, body, view) {
     ctx.beginPath(); ctx.arc(0, 0, body.r - 3, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = pulse ? '#7dffb0' : '#3fae6a';
     ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (body.portal) {
+    // A portal ring: orange and blue pairs, glowing core, rotating ticks.
+    const color = body.portalSide ? '#54a0ff' : '#ff9f43';
+    const spin = (view.time || 0) * 1.5;
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(0, 0, body.r - 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath(); ctx.arc(0, 0, body.r - 8, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const a = spin + (i / 4) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (body.r - 12), Math.sin(a) * (body.r - 12));
+      ctx.lineTo(Math.cos(a) * (body.r - 2), Math.sin(a) * (body.r - 2));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (body.rocket) {
+    // A rocket thruster: white body, red nose and fins, live flame.
+    const w = body.w / 2, h = body.h / 2;
+    ctx.save();
+    ctx.fillStyle = '#f4f1e8';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-w, -h, body.w, body.h);
+    ctx.strokeRect(-w, -h, body.w, body.h);
+    ctx.fillStyle = '#e23b2e';
+    ctx.beginPath();
+    ctx.moveTo(w, -h); ctx.lineTo(w + 14, 0); ctx.lineTo(w, h); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillRect(-w, -h - 6, 12, 6);
+    ctx.fillRect(-w, h, 12, 6);
+    const flicker = 0.7 + 0.3 * Math.sin((view.time || 0) * 30 + body.x);
+    ctx.fillStyle = '#ffb35c';
+    ctx.beginPath();
+    ctx.moveTo(-w, -h + 4); ctx.lineTo(-w - 26 * flicker, 0); ctx.lineTo(-w, h - 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.moveTo(-w, -h + 8); ctx.lineTo(-w - 14 * flicker, 0); ctx.lineTo(-w, h - 8); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  if (body.well) {
+    // A gravity well: dark core with purple swirl rings.
+    const spin = (view.time || 0) * 2;
+    ctx.save();
+    ctx.shadowColor = '#b388ff';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = '#1a1033';
+    ctx.beginPath(); ctx.arc(0, 0, body.r - 6, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#b388ff';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i / 3) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, body.r - 2 - i * 3, a, a + 1.6);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#e6d5ff';
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  if (body.trampoline) {
+    // A trampoline pad: striped spring bed on two legs.
+    const w = body.w / 2, h = body.h / 2;
+    ctx.save();
+    ctx.fillStyle = '#e23b2e';
+    ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-w, -h, body.w, body.h);
+    ctx.strokeRect(-w, -h, body.w, body.h);
+    ctx.fillStyle = '#f4f1e8';
+    for (let i = 0; i < 5; i++) ctx.fillRect(-w + 8 + i * (body.w - 16) / 5, -h + 3, 10, body.h - 6);
+    ctx.fillStyle = '#8a5a2b';
+    ctx.fillRect(-w + 6, h, 8, 14);
+    ctx.fillRect(w - 14, h, 8, 14);
+    ctx.restore();
   }
   if (body.magnet) {
     const w = body.w / 2, h = body.h / 2;

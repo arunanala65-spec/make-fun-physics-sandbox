@@ -139,6 +139,46 @@ export function buildCar(world, cx = 420) {
   return { chassis, wheels };
 }
 
+/** The Machine: a full Rube Goldberg chain in one click. A ball rolls
+ * down the ramp, bounces off the trampoline, rides the gear conveyor,
+ * falls through the orange portal, flies out of the blue one and sets
+ * off the TNT by the castle — while a rocket crate climbs overhead. */
+export function buildMachine(world) {
+  world.pushUndo();
+  // Stage 1: ball on a high ramp, ready to roll.
+  const ramp = createBody({ kind: 'box', x: 190, y: GROUND_Y - 250, w: 280, h: 16, angle: 0.32, isStatic: true, material: 'stone', part: 'ramp' });
+  ramp.sleeping = true;
+  world.bodies.push(ramp);
+  const ball = createBody({ kind: 'circle', x: 110, y: GROUND_Y - 330, r: 22, material: 'rubber', part: 'ball' });
+  world.addBody(ball);
+  // Stage 2: trampoline catches the roll and throws the ball onward.
+  world.spawnPart('trampoline', 420, GROUND_Y - 24, 'steel', 1.2, 0);
+  // Stage 3: gear conveyor carries the ball to the portal.
+  world.spawnPart('gear', 580, GROUND_Y - 30, 'steel', 1, 0);
+  world.spawnPart('gear', 665, GROUND_Y - 30, 'steel', 1, 0);
+  world.spawnPart('plank', 622, GROUND_Y - 68, 'wood', 1.2, 0);
+  // Stage 4: orange portal low on the ground where the bounced ball
+  // lands and rolls in, blue portal high over the castle. The ball
+  // keeps its speed through the jump.
+  world.spawnPart('portal', 950, GROUND_Y - 40, 'steel', 1.2, 0);
+  world.spawnPart('portal', 1060, 250, 'steel', 1.2, 0);
+  // Stage 5: TNT by a mini castle — the payoff. Crates stand beside
+  // the barrel, never dropped on it, so the chain only fires when
+  // the ball arrives.
+  const tnt = world.spawnPart('tnt', 1240, GROUND_Y - 30, 'wood', 1, 0);
+  tnt.sleeping = true;
+  world.spawnPart('crate', 1150, GROUND_Y - 24, 'steel', 1, 0);
+  world.spawnPart('crate', 1150, GROUND_Y - 70, 'wood', 1, 0);
+  world.spawnPart('crate', 1210, GROUND_Y - 24, 'wood', 1, 0);
+  world.spawnPart('plank', 1180, GROUND_Y - 100, 'wood', 1, 0);
+  // Overhead: a rocket crate climbing steeply out of the scene,
+  // clear of the ball's arc and the TNT below.
+  const rocketCrate = world.spawnPart('crate', 820, GROUND_Y - 160, 'wood', 1, 0);
+  const rocket = world.spawnPart('rocket', 820, GROUND_Y - 210, 'steel', 1, -1.5);
+  world.connect('weld', rocketCrate, rocket, { x: rocketCrate.x, y: rocketCrate.y - 22 }, { x: rocket.x, y: rocket.y + 13 });
+  return { ball, tnt };
+}
+
 export function buildDominoes(world, cx = 340) {
   world.pushUndo();
   for (let i = 0; i < 12; i++) {
